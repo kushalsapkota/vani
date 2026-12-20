@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Download Vani Clean Phone — Windows &amp; Linux</title>
+  <style>
+    :root {
+      --bg: #080c15;
+      --card: #111827;
+      --card-2: #161f32;
+      --card-3: #1d283f;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.25);
+      --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+      --text: #f1f5f9;
+      --text-strong: #ffffff;
+      --muted: #94a3b8;
+      --primary: #2563eb;
+      --primary-h: #1d4ed8;
+      --success: #10b981;
+      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Devanagari", sans-serif;
+      --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      color-scheme: dark;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background: radial-gradient(1100px 560px at 85% -10%, rgba(30, 58, 138, 0.2), transparent 65%), var(--bg);
+      color: var(--text);
+      min-height: 100dvh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 32px 20px;
+      line-height: 1.5;
+    }
+
+    :focus-visible {
+      outline: 2px solid rgba(59, 130, 246, 0.85);
+      outline-offset: 2px;
+    }
+
+    .wrap {
+      width: 100%;
+      max-width: 880px;
+    }
+
+    .head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      flex-wrap: wrap;
+      padding-bottom: 22px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .head-brand {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .shield {
+      width: 54px;
+      height: 54px;
+      border-radius: 14px;
+      background: linear-gradient(145deg, #dc2626, #1d4ed8);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 8px 22px rgba(15, 23, 42, 0.55);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-weight: 800;
+      font-size: 1.25rem;
+      color: var(--text-strong);
+      flex-shrink: 0;
+    }
+
+    h1 {
+      margin: 0 0 4px;
+      font-size: 1.65rem;
+      font-weight: 750;
+      letter-spacing: -0.025em;
+      color: var(--text-strong);
+      line-height: 1.2;
+    }
+
+    .sub {
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin: 0;
+      max-width: 54ch;
+    }
+
+    .os-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+      margin-bottom: 22px;
+    }
+
+    .os-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      box-shadow: var(--inner-highlight);
+      border-radius: 16px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: border-color 0.15s ease;
+    }
+
+    .os-card:hover {
+      border-color: var(--border-strong);
+    }
+
+    .os-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .os-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #93c5fd;
+      flex-shrink: 0;
+    }
+
+    .os-title {
+      font-size: 1.15rem;
+      font-weight: 750;
+      letter-spacing: -0.015em;
+      color: var(--text-strong);
+    }
+
+    .os-tag {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .os-desc {
+      font-size: 0.86rem;
+      color: var(--muted);
+      line-height: 1.55;
+      margin: 0;
+    }
+
+    .dl-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: auto;
+      padding-top: 8px;
+    }
+
+    .btn {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: var(--primary);
+      border: 1px solid transparent;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15);
+      color: var(--text-strong);
+      text-decoration: none;
+      padding: 11px 15px;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.88rem;
+      transition: background-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn:hover {
+      background: var(--primary-h);
+    }
+
+    .btn:active {
+      transform: translateY(1px) scale(0.99);
+    }
+
+    .btn-size {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.76rem;
+      opacity: 0.9;
+      background: rgba(0, 0, 0, 0.22);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .btn-ghost {
+      background: var(--card-2);
+      border-color: var(--border);
+      color: #e2e8f0;
+      box-shadow: var(--inner-highlight);
+    }
+
+    .btn-ghost:hover {
+      background: var(--card-3);
+      border-color: var(--border-strong);
+    }
+
+    .foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.84rem;
+    }
+
+    .foot-links {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .foot a {
+      color: #93c5fd;
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    .foot a:hover {
+      text-decoration: underline;
+    }
+
+    @media (max-width: 720px) {
+      .os-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .head {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="head">
+      <div class="head-brand">
+        <div class="shield">100</div>
+        <div>
+          <h1>Download Vani Clean Phone</h1>
+          <p class="sub">24/7 Nepal Police &amp; Emergency Softphone — Choose your operating system</p>
+        </div>
+      </div>
+      <a href="/phone" class="btn btn-ghost">Launch Web Softphone</a>
+    </header>
+
+    <div class="os-grid">
+      <!-- Linux -->
+      <section class="os-card" aria-labelledby="os-linux-title">
+        <div class="os-head">
+          <div class="os-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="4 17 10 11 4 5"></polyline>
+              <line x1="12" y1="19" x2="20" y2="19"></line>
+            </svg>
+          </div>
+          <div>
+            <div id="os-linux-title" class="os-title">Linux Desktop</div>
+            <div class="os-tag">Debian / Ubuntu / AppImage</div>
+          </div>
+        </div>
+        <p class="os-desc">
+          Runs 24/7 in the System Tray, auto-pops up on incoming 100 calls, supports Blind Transfer &amp; 3-Way Conference.
+        </p>
+        <div id="linux-downloads" class="dl-list">
+          <span class="os-desc">Checking available Linux installers...</span>
+        </div>
+      </section>
+
+      <!-- Windows -->
+      <section class="os-card" aria-labelledby="os-win-title">
+        <div class="os-head">
+          <div class="os-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="8" height="8" rx="1"></rect>
+              <rect x="13" y="3" width="8" height="8" rx="1"></rect>
+              <rect x="3" y="13" width="8" height="8" rx="1"></rect>
+              <rect x="13" y="13" width="8" height="8" rx="1"></rect>
+            </svg>
+          </div>
+          <div>
+            <div id="os-win-title" class="os-title">Windows PC</div>
+            <div class="os-tag">Windows 10 / 11 x64</div>
+          </div>
+        </div>
+        <p class="os-desc">
+          Standalone desktop app for Windows 10/11 dispatch desks. Auto-connects to your Vani server over LAN.
+        </p>
+        <div id="win-downloads" class="dl-list">
+          <span class="os-desc">Checking available Windows installers...</span>
+        </div>
+      </section>
+    </div>
+
+    <footer class="foot">
+      <span>100% Offline LAN Deployment &bull; Vani 100 Dispatch</span>
+      <div class="foot-links">
+        <a href="/phone">Web Softphone (/phone)</a>
+        <a href="/">Admin Dashboard</a>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    function esc(s) {
+      return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    }
+    async function loadFiles() {
+      const res = await fetch("/api/app/files");
+      const data = await res.json();
+      const files = data.files || [];
+
+      const lin = files.filter((f) => f.os === "linux");
+      const win = files.filter((f) => f.os === "windows");
+
+      const linEl = document.getElementById("linux-downloads");
+      linEl.innerHTML = lin.length
+        ? lin.map((f) => `<a class="btn" href="${esc(f.url)}"><span>${esc(f.label)}</span><span class="btn-size">${esc(f.size_mb)}</span></a>`).join("")
+        : `<span class="os-desc">No Linux packages built yet.</span>`;
+
+      const winEl = document.getElementById("win-downloads");
+      winEl.innerHTML = win.length
+        ? win.map((f) => `<a class="btn" href="${esc(f.url)}"><span>${esc(f.label)}</span><span class="btn-size">${esc(f.size_mb)}</span></a>`).join("")
+        : `<span class="os-desc">No Windows packages built yet.</span>`;
+    }
+    loadFiles();
+  </script>
+</body>
+</html>

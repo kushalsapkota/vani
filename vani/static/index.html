@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vani 100 — Nepal Police Emergency Dispatch</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/motion.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-shield">100</div>
+        <div>
+          <div class="brand-title">VANI</div>
+          <div class="brand-sub">Nepal Police Dispatch</div>
+        </div>
+      </div>
+
+      <nav class="nav" aria-label="Dispatch sections">
+        <button class="nav-item active" data-tab="triage">
+          <span class="nav-dot"></span> AI Triage Queue
+          <span id="nav-triage-count" class="nav-badge">0</span>
+        </button>
+        <button class="nav-item" data-tab="desks">
+          <span class="nav-dot"></span> Operator Desks
+        </button>
+        <button class="nav-item" data-tab="hunt">
+          <span class="nav-dot"></span> Hunt Groups
+        </button>
+        <button class="nav-item" data-tab="logs">
+          <span class="nav-dot"></span> Call Logs &amp; Test
+        </button>
+        <button class="nav-item" data-tab="recordings">
+          <span class="nav-dot"></span> Recordings
+        </button>
+        <button class="nav-item" data-tab="reports">
+          <span class="nav-dot"></span> Reports &amp; Analytics
+          <span id="nav-repeat-count" class="nav-badge nav-badge-warn">0</span>
+        </button>
+        <button class="nav-item" data-tab="config">
+          <span class="nav-dot"></span> SIP Trunks &amp; PBX
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <a href="/phone" target="_blank" class="btn btn-primary btn-full btn-link">Open Vani Clean Phone</a>
+        <div class="sidebar-links-row">
+          <a href="/app" target="_blank" class="btn btn-ghost btn-full btn-link">Desktop App</a>
+          <a href="/wallboard" target="_blank" class="btn btn-ghost btn-full btn-link">TV Mode</a>
+        </div>
+        <div class="sys-card">
+          <div class="sys-row"><span>PBX Engine</span><strong id="engine-pill">Checking...</strong></div>
+          <div class="sys-row"><span>SIP Port</span><strong id="sip-pill">:5060</strong></div>
+          <div class="sys-row"><span>AI STT</span><strong id="ai-pill">Local</strong></div>
+          <div class="sys-row"><span>Device</span><strong id="gpu-pill">--</strong></div>
+        </div>
+        <button id="btn-reload-ast" class="btn btn-ghost btn-full">Reload PBX Config</button>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <div>
+          <h1 id="page-title">AI Voice Triage Queue</h1>
+          <p class="topbar-sub">Real-time Nepali speech transcription &amp; urgency prioritization</p>
+        </div>
+        <div class="topbar-actions">
+          <label class="ai-switch" title="Turn AI Speech Recognition & Greeting ON or OFF">
+            <input id="toggle-ai-triage" type="checkbox" checked />
+            <span class="switch-track"><span class="switch-thumb"></span></span>
+            <span id="toggle-ai-label" class="switch-label">AI Speech: ON</span>
+          </label>
+          <span class="live-indicator"><span class="pulse"></span> Live Sync</span>
+          <button id="btn-refresh" class="btn btn-ghost btn-sm">Refresh</button>
+        </div>
+      </header>
+
+      <!-- KPI Strip -->
+      <section class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Calls Received</div>
+          <div id="kpi-total-calls" class="kpi-val">0</div>
+          <div id="kpi-calls-sub" class="kpi-sub">0 answered &bull; 0 missed</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Waiting Triage</div>
+          <div id="kpi-waiting" class="kpi-val">0</div>
+        </div>
+        <div class="kpi-card kpi-critical">
+          <div class="kpi-label">Critical Alerts</div>
+          <div id="kpi-critical" class="kpi-val">0</div>
+        </div>
+        <div class="kpi-card kpi-ok">
+          <div class="kpi-label">Available Desks</div>
+          <div id="kpi-idle" class="kpi-val">0 / 0</div>
+        </div>
+        <div class="kpi-card kpi-busy">
+          <div class="kpi-label">Active Calls</div>
+          <div id="kpi-busy" class="kpi-val">0</div>
+        </div>
+      </section>
+
+      <!-- TAB 1: AI Triage Queue -->
+      <section id="tab-triage" class="tab-panel active">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Incoming Emergency Triage</h2>
+              <p class="muted">Greeting: &ldquo;नमस्ते, नेपाल प्रहरी। के सहयोग गरौँ?&rdquo; + beep &rarr; Local GPU Nepali Transcription</p>
+            </div>
+          </div>
+
+          <div class="triage-input-bar">
+            <input id="triage-caller" type="text" value="9841223344" placeholder="Caller" class="input-sm" />
+            <input id="triage-text" type="text" placeholder="Test Nepali or English statement (e.g. यहाँ आगो लागेको छ, दमकल पठाइदिनुहोस्)" class="input-grow" />
+            <label class="file-btn">
+              <span>Upload .wav</span>
+              <input id="triage-wav" type="file" accept=".wav,.wav16,audio/wav" hidden />
+            </label>
+            <button id="btn-triage-submit" class="btn btn-primary">Analyze &amp; Queue</button>
+          </div>
+
+          <div id="triage-list" class="triage-grid"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: Operator Desks -->
+      <section id="tab-desks" class="tab-panel">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Operator IP Phones &amp; Extensions</h2>
+              <p class="muted">Register Linphone or hardware IP phones using these credentials on port 5060</p>
+            </div>
+          </div>
+          <div id="extensions-list" class="desk-grid"></div>
+
+          <form id="form-add-ext" class="inline-bar">
+            <input id="new-ext" type="text" placeholder="Extension (e.g. 1005)" required />
+            <input id="new-ext-name" type="text" placeholder="Desk Name (e.g. Desk 5 - Control)" required />
+            <input id="new-ext-pass" type="text" placeholder="SIP Password" value="vani1005" required />
+            <button type="submit" class="btn btn-primary">Add IP Phone</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- TAB 3: Hunt Groups -->
+      <section id="tab-hunt" class="tab-panel">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Sequential Hunt-Group Routing</h2>
+              <p class="muted">If Phone 1 is busy or talking, calls automatically roll over to Phone 2, then Phone 3</p>
+            </div>
+          </div>
+          <div class="hunt-toolbar">
+            <label>Emergency Line <select id="hunt-select"></select></label>
+            <label>Ring Timeout (sec) <input id="hunt-timeout" type="number" min="3" max="60" value="12" style="width:80px" /></label>
+            <button id="btn-save-hunt" class="btn btn-primary">Save Order &amp; Reload PBX</button>
+          </div>
+          <ul id="hunt-members" class="hunt-chain"></ul>
+        </div>
+      </section>
+
+      <!-- TAB 4: Call Logs & Simulator -->
+      <section id="tab-logs" class="tab-panel">
+        <div class="panel" style="margin-bottom: 16px;">
+          <div class="panel-head">
+            <div>
+              <h2>Call Routing Simulator</h2>
+              <p class="muted">Simulate sequential failover across desks without placing a SIP call</p>
+            </div>
+          </div>
+          <div class="inline-bar" style="border-top:none; padding-top:0; margin-top:0;">
+            <input id="sim-caller" type="text" value="9841000100" placeholder="Caller Number" />
+            <select id="sim-dialed">
+              <option value="100">100 — Nepal Police Control</option>
+              <option value="101">101 — Fire Brigade</option>
+              <option value="102">102 — Ambulance Service</option>
+              <option value="103">103 — Traffic Police</option>
+            </select>
+            <label class="chk"><input id="sim-auto-answer" type="checkbox" checked /> Auto-answer</label>
+            <button id="btn-sim-call" class="btn btn-danger">Simulate Incoming Call</button>
+          </div>
+          <div id="sim-result" class="sim-banner hidden"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Recent Call Detail Records</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Caller</th>
+                  <th>Dialed</th>
+                  <th>Answered By</th>
+                  <th>Status</th>
+                  <th>Failover Trace</th>
+                </tr>
+              </thead>
+              <tbody id="logs-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: Call Recordings File Manager -->
+      <section id="tab-recordings" class="tab-panel">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Recordings File Manager</h2>
+              <p class="muted">Browse call recordings organized by Weekly &rarr; Daily folders</p>
+            </div>
+            <div class="rec-controls">
+              <select id="rec-mode" class="desk-select" aria-label="Folder grouping mode">
+                <option value="weekly">Weekly &rarr; Daily</option>
+                <option value="daily">Daily Folders</option>
+              </select>
+              <input id="rec-search" type="text" placeholder="Search caller or file..." class="rec-search-input" aria-label="Search recordings" />
+              <button id="btn-rec-organize" class="btn btn-primary btn-sm">Organize Scattered</button>
+              <button id="btn-rec-refresh" class="btn btn-ghost btn-sm">Refresh</button>
+            </div>
+          </div>
+
+          <div class="fm-toolbar">
+            <button id="btn-rec-back" class="btn btn-ghost btn-sm" disabled>&larr; Back</button>
+            <div id="rec-breadcrumbs" class="fm-breadcrumbs"></div>
+          </div>
+
+          <div id="rec-folders" class="fm-folder-grid"></div>
+
+          <div id="rec-files-wrap" class="table-wrap hidden">
+            <table>
+              <thead>
+                <tr>
+                  <th>File (Number &amp; Timestamp)</th>
+                  <th>Duration</th>
+                  <th>Size</th>
+                  <th>Listen</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="rec-body"></tbody>
+            </table>
+          </div>
+          <div id="rec-empty" class="muted hidden" style="padding:14px 0;">This folder is empty.</div>
+        </div>
+      </section>
+
+      <!-- TAB 6: Reports & Analytics -->
+      <section id="tab-reports" class="tab-panel">
+        <div class="panel" style="margin-bottom: 16px;">
+          <div class="panel-head">
+            <div>
+              <h2>Dispatch Reports &amp; Repeated Callers</h2>
+              <p class="muted">Track call volume, repeat emergency callers, and category distribution</p>
+            </div>
+            <button id="btn-export-csv" class="btn btn-primary btn-sm">Export CSV Report</button>
+          </div>
+          <div class="kpi-grid" style="margin-bottom: 0;">
+            <div class="kpi-card">
+              <div class="kpi-label">Total Calls</div>
+              <div id="rep-total" class="kpi-val">0</div>
+            </div>
+            <div class="kpi-card kpi-ok">
+              <div class="kpi-label">Unique Callers</div>
+              <div id="rep-unique" class="kpi-val">0</div>
+            </div>
+            <div class="kpi-card kpi-busy">
+              <div class="kpi-label">Repeated Callers</div>
+              <div id="rep-repeat" class="kpi-val">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Resolved Triage</div>
+              <div id="rep-resolved" class="kpi-val">0</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Repeated Callers</h2>
+                <p class="muted">Callers who dialed multiple times (flagged for priority follow-up)</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Caller Number</th>
+                    <th>Calls</th>
+                    <th>Last Line</th>
+                    <th>Last Call</th>
+                  </tr>
+                </thead>
+                <tbody id="repeat-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Calls by Service &amp; Category</h2>
+                <p class="muted">Breakdown across emergency numbers and AI triage categories</p>
+              </div>
+            </div>
+            <div id="breakdown-bars" class="breakdown-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: SIP Trunks & Asterisk Config -->
+      <section id="tab-config" class="tab-panel">
+        <div class="panel" style="margin-bottom: 16px;">
+          <div class="panel-head">
+            <div>
+              <h2>1-Click Grandstream GXW4104 (4-Port Analog FXO) Setup</h2>
+              <p class="muted">Connect analog PSTN landlines alongside digital IP phones &amp; SIP trunks</p>
+            </div>
+          </div>
+          <div class="inline-bar" style="border-top:none; padding-top:0; margin-top:0; margin-bottom:12px;">
+            <input id="gxw-ip" type="text" placeholder="GXW4104 IP Address (e.g. 192.168.1.50)" />
+            <button id="btn-add-gxw" class="btn btn-primary">Connect GXW4104</button>
+          </div>
+          <div class="sim-banner" style="margin-top:0;">
+            <strong>In GXW4104 Web Admin (3 settings only):</strong>
+            1) <strong>Profile 1 &rarr; SIP Server:</strong> <code>&lt;this-server-ip&gt;:5060</code> &nbsp;|&nbsp;
+            2) <strong>Channels &rarr; Unconditional Call Forward to VoIP:</strong> <code>100</code> &nbsp;|&nbsp;
+            3) <strong>FXO Termination &rarr; Current Disconnect:</strong> <code>Yes</code>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>External SIP Trunks (Analog FXO &amp; Digital SIP)</h2>
+              <p class="muted">Connect GXW4104 / HT813 or NTC / Ncell SIP trunks</p>
+            </div>
+            <ul id="trunks-list" class="trunk-list"></ul>
+            <form id="form-add-trunk" class="inline-bar">
+              <input id="trunk-name" type="text" placeholder="Trunk Name" required />
+              <input id="trunk-host" type="text" placeholder="Host / IP" required />
+              <input id="trunk-port" type="number" value="5060" style="width:90px" />
+              <button type="submit" class="btn btn-primary">Add Trunk</button>
+            </form>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Generated Asterisk Config</h2>
+              <button id="btn-load-conf" class="btn btn-ghost btn-sm">Load Config</button>
+            </div>
+            <pre id="ast-preview" class="code-box">Click "Load Config" to inspect pjsip.conf &amp; extensions.conf...</pre>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

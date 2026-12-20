@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Vani Clean Phone — Nepal Police</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" href="/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <meta name="theme-color" content="#1d4ed8" />
+  <link rel="stylesheet" href="/motion.css" />
+  <link rel="stylesheet" href="/phone.css" />
+</head>
+<body>
+  <div class="phone-shell">
+    <!-- Top Header -->
+    <header class="phone-head">
+      <div class="brand">
+        <div class="shield">100</div>
+        <div>
+          <div class="title">Vani Clean Phone</div>
+          <div class="live-indicator">
+            <span class="live-dot" aria-hidden="true"></span>
+            <div id="reg-status" class="sub">Disconnected</div>
+          </div>
+        </div>
+      </div>
+      <div class="head-actions">
+        <button id="btn-install-pwa" class="chip-btn hidden" style="border-color:#3b82f6; color:#93c5fd;">Install App</button>
+        <button id="btn-settings-toggle" class="chip-btn">Account</button>
+      </div>
+    </header>
+
+    <!-- Account / Login Drawer -->
+    <section id="account-panel" class="card panel-reveal motion-card">
+      <div class="card-title">SIP Account (Windows / Linux / Android)</div>
+      <div class="form-grid">
+        <label>Extension
+          <input id="sip-ext" type="text" value="1001" placeholder="1001" />
+        </label>
+        <label>SIP Password
+          <input id="sip-pass" type="password" value="vani1001" placeholder="vani1001" />
+        </label>
+        <label>Server IP / Host
+          <input id="sip-host" type="text" placeholder="localhost" />
+        </label>
+        <label>WS Port
+          <input id="sip-ws-port" type="number" value="8088" />
+        </label>
+      </div>
+      <div class="btn-row">
+        <button id="btn-connect" class="btn btn-primary">Connect &amp; Register</button>
+        <button id="btn-disconnect" class="btn btn-ghost" disabled>Disconnect</button>
+      </div>
+    </section>
+
+    <!-- Incoming Call Banner -->
+    <section id="incoming-panel" class="card incoming-card panel-reveal hidden">
+      <div class="incoming-ring-wrap">
+        <span class="incoming-ripple incoming-badge" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/>
+          </svg>
+        </span>
+      </div>
+      <div class="incoming-label">INCOMING EMERGENCY CALL</div>
+      <div class="caller-row">
+        <div id="incoming-caller" class="caller-big">Unknown</div>
+        <button id="btn-copy-incoming" class="chip-btn">Copy</button>
+      </div>
+      <div class="btn-row">
+        <button id="btn-answer" class="btn btn-success btn-lg">Answer &amp; Copy</button>
+        <button id="btn-reject" class="btn btn-danger btn-lg">Reject</button>
+      </div>
+    </section>
+
+    <!-- Active Call + Call Forwarding Panel -->
+    <section id="active-panel" class="card active-card panel-reveal hidden">
+      <div class="active-top">
+        <div>
+          <div class="sub">ON CALL WITH</div>
+          <div class="caller-row" style="justify-content:flex-start;">
+            <div id="active-peer" class="caller-big" style="margin:4px 0;">--</div>
+            <button id="btn-copy-active" class="chip-btn">Copy</button>
+          </div>
+        </div>
+        <div id="call-timer" class="timer">00:00</div>
+      </div>
+
+      <div class="call-controls">
+        <button id="btn-mute" class="btn btn-ghost">Mute</button>
+        <button id="btn-hold" class="btn btn-ghost">Hold</button>
+        <button id="btn-hangup" class="btn btn-danger">Hang Up</button>
+      </div>
+
+      <!-- Call Forwarding / 3-Way Conference -->
+      <div class="forward-box">
+        <div class="mode-toggle">
+          <button id="mode-blind" class="mode-btn active" onclick="window._setTransferMode('blind')">Blind Transfer</button>
+          <button id="mode-conf" class="mode-btn" onclick="window._setTransferMode('conference')">3-Way Conference</button>
+        </div>
+        <div class="forward-custom">
+          <input id="fwd-custom-num" type="text" placeholder="Enter extension or phone number..." />
+          <button id="btn-fwd-custom" class="btn btn-primary">Transfer</button>
+        </div>
+        <div class="sub" style="margin: 10px 0 6px;">Quick Presets (Tap to Execute)</div>
+        <div id="fwd-presets" class="preset-grid"></div>
+      </div>
+    </section>
+
+    <!-- Dialer & Quick Presets (Idle) -->
+    <section id="dialer-panel" class="card panel-reveal">
+      <div class="dial-display">
+        <input id="dial-input" type="text" placeholder="Enter number (e.g. 100, 1002)" />
+        <button id="btn-backspace" class="btn btn-ghost btn-sm">&#9003;</button>
+      </div>
+
+      <div class="keypad">
+        <button class="key" data-k="1">1</button>
+        <button class="key" data-k="2">2<span>ABC</span></button>
+        <button class="key" data-k="3">3<span>DEF</span></button>
+        <button class="key" data-k="4">4<span>GHI</span></button>
+        <button class="key" data-k="5">5<span>JKL</span></button>
+        <button class="key" data-k="6">6<span>MNO</span></button>
+        <button class="key" data-k="7">7<span>PQRS</span></button>
+        <button class="key" data-k="8">8<span>TUV</span></button>
+        <button class="key" data-k="9">9<span>WXYZ</span></button>
+        <button class="key" data-k="*">*</button>
+        <button class="key" data-k="0">0<span>+</span></button>
+        <button class="key" data-k="#">#</button>
+      </div>
+
+      <button id="btn-call" class="btn btn-success btn-call">Call</button>
+
+      <div class="preset-manage">
+        <div class="card-title" style="margin-top:14px;">Forward Presets</div>
+        <div id="idle-presets" class="preset-grid"></div>
+        <div class="forward-custom" style="margin-top:10px;">
+          <input id="new-preset-label" type="text" placeholder="Label (e.g. Patrol Van)" />
+          <input id="new-preset-num" type="text" placeholder="Number" style="max-width:110px;" />
+          <button id="btn-add-preset" class="btn btn-ghost btn-sm">Add</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Recent Call History (with 1-Click Copy & Callback) -->
+    <section id="history-panel" class="card panel-reveal motion-card">
+      <div class="history-head">
+        <div class="card-title" style="margin:0;">Recent Calls</div>
+        <button id="btn-clear-history" class="chip-btn">Clear</button>
+      </div>
+      <div id="call-history-list" class="history-list"></div>
+    </section>
+  </div>
+
+  <audio id="remote-audio" autoplay playsinline></audio>
+  <div id="phone-toast" class="toast-box toast-enter"></div>
+  <script src="/vendor/jssip.min.js"></script>
+  <script src="/phone.js"></script>
+</body>
+</html>

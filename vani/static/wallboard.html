@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vani 100 — Control-Room TV Wallboard</title>
+  <link rel="stylesheet" href="/motion.css" />
+  <style>
+    :root {
+      --bg: #050811;
+      --card: #0f172a;
+      --card-2: #172036;
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top right, #111d38 0%, var(--bg) 60%);
+      color: var(--text);
+      padding: 20px 28px;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .wb-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 14px;
+    }
+    .wb-brand { display: flex; align-items: center; gap: 16px; }
+    .wb-shield {
+      width: 54px; height: 54px; border-radius: 14px;
+      background: linear-gradient(135deg, #e11d48, #2563eb);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 900; font-size: 1.4rem;
+    }
+    .wb-title { font-size: 1.75rem; font-weight: 800; margin: 0; }
+    .wb-sub { font-size: 0.95rem; color: var(--muted); }
+    .wb-clock { font-size: 2.1rem; font-weight: 800; font-family: monospace; color: #93c5fd; }
+
+    /* Incoming Call Popup Overlay */
+    .call-popup {
+      position: fixed;
+      top: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 999;
+      background: linear-gradient(135deg, #991b1b, #1e3a8a);
+      border: 2px solid #fb7185;
+      border-radius: 18px;
+      padding: 18px 34px;
+      min-width: 460px;
+      max-width: 90vw;
+      box-shadow: 0 20px 60px rgba(225, 29, 72, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      animation: springPopIn 420ms var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)) both,
+                 popPulse 1.4s var(--ease-in-out, cubic-bezier(0.65, 0, 0.35, 1)) 420ms infinite alternate;
+    }
+    .call-popup.hidden { display: none; }
+    @keyframes popPulse {
+      from { box-shadow: 0 14px 40px rgba(225, 29, 72, 0.45); }
+      to { box-shadow: 0 20px 70px rgba(225, 29, 72, 0.85); }
+    }
+    .pop-tag { font-size: 0.82rem; font-weight: 800; letter-spacing: 1.4px; color: #fecdd3; }
+    .pop-caller { font-size: 2.2rem; font-weight: 900; margin-top: 2px; }
+    .pop-dest { font-size: 1.15rem; font-weight: 700; color: #bfdbfe; text-align: right; }
+
+    .wb-kpis {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+    .wb-kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 20px;
+    }
+    .wb-kpi-label { font-size: 0.88rem; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+    .wb-kpi-val { font-size: 2.6rem; font-weight: 900; margin-top: 4px; }
+    .c-ok { color: #34d399; }
+    .c-busy { color: #fb7185; }
+    .c-warn { color: #fbbf24; }
+
+    .wb-charts {
+      display: grid;
+      grid-template-columns: 1fr 1.2fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 1100px) { .wb-charts { grid-template-columns: 1fr; } }
+
+    .wb-panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 20px;
+    }
+    .wb-section-title {
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: #cbd5e1;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      margin-bottom: 12px;
+    }
+
+    .pie-wrap { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+    .pie-legend { display: flex; flex-direction: column; gap: 7px; font-size: 0.88rem; flex: 1; }
+    .leg-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .leg-dot { width: 11px; height: 11px; border-radius: 3px; display: inline-block; margin-right: 7px; }
+
+    .bar-chart { display: flex; flex-direction: column; gap: 10px; }
+    .bar-item { display: flex; flex-direction: column; gap: 4px; font-size: 0.88rem; }
+    .bar-meta { display: flex; justify-content: space-between; }
+    .bar-bg { height: 11px; background: #070b14; border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+    .bar-fg { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #2563eb, #e11d48); transition: width 520ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)); }
+
+    .wb-desks {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+    }
+    .wb-desk {
+      background: var(--card);
+      border: 2px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      transition:
+        transform var(--dur-med, 280ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
+        border-color var(--dur-med, 280ms) var(--ease-out-quart, cubic-bezier(0.25, 1, 0.5, 1)),
+        background-color var(--dur-med, 280ms) var(--ease-out-quart, cubic-bezier(0.25, 1, 0.5, 1)),
+        box-shadow var(--dur-med, 280ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+    }
+    .wb-desk.st-IDLE { border-color: rgba(16, 185, 129, 0.45); }
+    .wb-desk.st-BUSY { border-color: rgba(225, 29, 72, 0.75); background: rgba(225, 29, 72, 0.1); }
+    .wb-desk.st-RINGING { border-color: rgba(245, 158, 11, 0.85); background: rgba(245, 158, 11, 0.12); }
+    .wb-ext { font-size: 1.65rem; font-weight: 900; }
+    .wb-name { font-size: 0.88rem; color: var(--muted); margin-top: 2px; }
+    .wb-badge { padding: 6px 13px; border-radius: 999px; font-size: 0.86rem; font-weight: 800; }
+    .b-IDLE { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+    .b-BUSY { background: rgba(225, 29, 72, 0.25); color: #fda4af; }
+    .b-RINGING { background: rgba(245, 158, 11, 0.28); color: #fde047; }
+    .b-OFFLINE { background: rgba(148, 163, 184, 0.18); color: #cbd5e1; }
+
+    .feed-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 7px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.92rem;
+    }
+    .feed-row:last-child { border-bottom: none; }
+  </style>
+</head>
+<body>
+  <!-- Live Incoming Call Popup -->
+  <div id="call-popup" class="call-popup spring-pop hidden">
+    <div>
+      <div class="pop-tag">INCOMING EMERGENCY CALL</div>
+      <div id="pop-caller" class="pop-caller">--</div>
+    </div>
+    <div id="pop-dest" class="pop-dest">Ringing...</div>
+  </div>
+
+  <header class="wb-head">
+    <div class="wb-brand">
+      <div class="wb-shield">100</div>
+      <div>
+        <h1 class="wb-title">VANI CONTROL ROOM WALLBOARD</h1>
+        <div class="wb-sub live-indicator">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span>Nepal Police &amp; Emergency Services — Live Dispatch &amp; Analytics</span>
+        </div>
+      </div>
+    </div>
+    <div id="wb-clock" class="wb-clock">--:--:--</div>
+  </header>
+
+  <section class="wb-kpis">
+    <div class="wb-kpi kpi-enter motion-card">
+      <div class="wb-kpi-label">Calls Received</div>
+      <div id="wb-total" class="wb-kpi-val">0</div>
+    </div>
+    <div class="wb-kpi kpi-enter motion-card">
+      <div class="wb-kpi-label">Available Desks</div>
+      <div id="wb-idle" class="wb-kpi-val c-ok">0</div>
+    </div>
+    <div class="wb-kpi kpi-enter motion-card">
+      <div class="wb-kpi-label">Active Calls</div>
+      <div id="wb-busy" class="wb-kpi-val c-busy">0</div>
+    </div>
+    <div class="wb-kpi kpi-enter motion-card">
+      <div class="wb-kpi-label">Repeat Callers</div>
+      <div id="wb-repeat" class="wb-kpi-val c-warn">0</div>
+    </div>
+  </section>
+
+  <!-- Charts Row -->
+  <section class="wb-charts">
+    <div class="wb-panel motion-card">
+      <div class="wb-section-title">Calls by Service (Pie Chart)</div>
+      <div id="pie-services" class="pie-wrap"></div>
+    </div>
+    <div class="wb-panel motion-card">
+      <div class="wb-section-title">Top / Repeated Callers (Bar Graph)</div>
+      <div id="bar-callers" class="bar-chart"></div>
+    </div>
+    <div class="wb-panel motion-card">
+      <div class="wb-section-title">Recent Emergency Calls</div>
+      <div id="wb-feed"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wb-section-title">Live Operator Desks</div>
+    <div id="wb-desks" class="wb-desks"></div>
+  </section>
+
+  <script>
+    const COLORS = ["#2563eb", "#e11d48", "#10b981", "#f59e0b", "#8b5cf6", "#06b6d4"];
+    let lastSeenCallId = null;
+    let popupTimeout = null;
+
+    function esc(s) {
+      return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    }
+
+    function updateClock() {
+      document.getElementById("wb-clock").textContent = new Date().toLocaleTimeString();
+    }
+
+    function showCallPopup(caller, destText, durationMs = 6000) {
+      const pop = document.getElementById("call-popup");
+      document.getElementById("pop-caller").textContent = caller;
+      document.getElementById("pop-dest").textContent = destText;
+      pop.classList.remove("hidden");
+      clearTimeout(popupTimeout);
+      if (durationMs > 0) {
+        popupTimeout = setTimeout(() => pop.classList.add("hidden"), durationMs);
+      }
+    }
+
+    function renderPie(containerId, items) {
+      const el = document.getElementById(containerId);
+      const key = JSON.stringify(items);
+      if (el.dataset.key === key) return;
+      el.dataset.key = key;
+
+      const total = items.reduce((a, b) => a + b.value, 0);
+      if (!total) {
+        el.innerHTML = `<div class="wb-sub">No call data yet.</div>`;
+        return;
+      }
+      const r = 46;
+      const circ = 2 * Math.PI * r;
+      let offset = 0;
+      const circles = items.map((it, idx) => {
+        const frac = it.value / total;
+        const dash = frac * circ;
+        const seg = `<circle class="svg-pie-seg" cx="60" cy="60" r="${r}" fill="transparent" stroke="${COLORS[idx % COLORS.length]}" stroke-width="22" stroke-dasharray="${dash} ${circ}" stroke-dashoffset="${-offset}" />`;
+        offset += dash;
+        return seg;
+      }).join("");
+
+      const legend = items.map((it, idx) => {
+        const pct = Math.round((it.value / total) * 100);
+        return `<div class="leg-row"><span><span class="leg-dot" style="background:${COLORS[idx % COLORS.length]}"></span>${esc(it.label)}</span><strong>${it.value} (${pct}%)</strong></div>`;
+      }).join("");
+
+      el.innerHTML = `
+        <svg class="svg-pie-animate" width="120" height="120" viewBox="0 0 120 120" style="transform:rotate(-90deg); flex-shrink:0;">
+          ${circles}
+        </svg>
+        <div class="pie-legend">${legend}</div>
+      `;
+    }
+
+    function renderBars(containerId, items) {
+      const el = document.getElementById(containerId);
+      const key = JSON.stringify(items);
+      if (el.dataset.key === key) return;
+      el.dataset.key = key;
+
+      if (!items.length) {
+        el.innerHTML = `<div class="wb-sub">No caller data yet.</div>`;
+        return;
+      }
+      const maxV = Math.max(1, ...items.map((i) => i.value));
+      el.innerHTML = items.slice(0, 5).map((it, idx) => `
+        <div class="bar-item">
+          <div class="bar-meta"><span>${esc(it.label)}</span><strong>${it.value}x</strong></div>
+          <div class="bar-bg"><div class="bar-fg bar-grow" style="width:${Math.round((it.value / maxV) * 100)}%; animation-delay:${idx * 50}ms;"></div></div>
+        </div>
+      `).join("");
+    }
+
+    async function tick() {
+      try {
+        const res = await fetch("/api/status");
+        const d = await res.json();
+        const stats = d.call_stats || {};
+        const rep = d.reports || {};
+        const exts = d.extensions || [];
+        const logs = d.call_logs || [];
+        const channels = d.asterisk_channels || [];
+
+        document.getElementById("wb-total").textContent = Math.max(stats.total_calls || 0, stats.triage_total || 0);
+        document.getElementById("wb-idle").textContent = `${exts.filter(e => e.status === "IDLE").length} / ${exts.length}`;
+        document.getElementById("wb-busy").textContent = exts.filter(e => e.status === "BUSY").length;
+        document.getElementById("wb-repeat").textContent = rep.repeat_caller_count || 0;
+
+        // Live Incoming Call Popup detection (ringing desk, active Asterisk Ring channel, or new call log)
+        const ringingDesk = exts.find((e) => e.status === "RINGING");
+        const ringingChan = channels.find((c) => String(c.state).toLowerCase().includes("ring"));
+        if (ringingDesk) {
+          showCallPopup("Incoming Call", `Ringing Desk ${ringingDesk.ext}`, 4000);
+        } else if (ringingChan) {
+          showCallPopup(ringingChan.caller_id || "Caller", `Service ${ringingChan.exten} • Ringing`, 4000);
+        } else if (logs.length > 0) {
+          const newest = logs[0];
+          if (lastSeenCallId !== null && newest.call_id !== lastSeenCallId) {
+            showCallPopup(newest.caller || "Caller", `Line ${newest.dialed_number} • ${newest.status}`, 6000);
+          }
+          lastSeenCallId = newest.call_id;
+        }
+
+        // Pie Chart (Services, or Answered vs Missed fallback)
+        const svcItems = (rep.by_service || []).map((s) => ({
+          label: `Line ${s.dialed_number}`,
+          value: s.count,
+        }));
+        if (!svcItems.length && (stats.answered_calls || stats.missed_calls)) {
+          svcItems.push({ label: "Answered", value: stats.answered_calls || 0 });
+          svcItems.push({ label: "Missed", value: stats.missed_calls || 0 });
+        }
+        renderPie("pie-services", svcItems);
+
+        // Bar Chart (Top/Repeated Callers)
+        const callerItems = (rep.top_callers || []).map((c) => ({
+          label: c.caller,
+          value: c.total_calls,
+        }));
+        renderBars("bar-callers", callerItems);
+
+        // Desks
+        const desksEl = document.getElementById("wb-desks");
+        const desksKey = JSON.stringify(exts);
+        if (desksEl.dataset.key !== desksKey) {
+          desksEl.dataset.key = desksKey;
+          desksEl.innerHTML = exts.map(e => `
+            <div class="wb-desk motion-card st-${esc(e.status)}">
+              <div>
+                <div class="wb-ext">Ext ${esc(e.ext)}</div>
+                <div class="wb-name">${esc(e.name)}</div>
+              </div>
+              <span class="wb-badge b-${esc(e.status)}">${esc(e.status === "BUSY" ? "ON CALL" : e.status)}</span>
+            </div>
+          `).join("");
+        }
+
+        // Recent Feed
+        const feedEl = document.getElementById("wb-feed");
+        const feedSlice = logs.slice(0, 5);
+        const feedKey = JSON.stringify(feedSlice);
+        if (feedEl.dataset.key !== feedKey) {
+          feedEl.dataset.key = feedKey;
+          feedEl.innerHTML = feedSlice.length
+            ? feedSlice.map(l => `
+                <div class="feed-row">
+                  <span><strong>${esc(l.caller)}</strong> &rarr; <strong>${esc(l.dialed_number)}</strong></span>
+                  <span>${esc(l.status)} &bull; ${esc(new Date(l.started_at * 1000).toLocaleTimeString())}</span>
+                </div>
+              `).join("")
+            : `<div class="wb-sub">Waiting for incoming calls...</div>`;
+        }
+      } catch (_) {}
+    }
+
+    updateClock();
+    setInterval(updateClock, 1000);
+    tick();
+    setInterval(tick, 2000);
+  </script>
+</body>
+</html>

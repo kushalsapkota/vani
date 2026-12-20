@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# Local runtime state & backups
+.vani_local/
+backups/
+.env
+
+# Electron / Node build artifacts
+desktop-app/node_modules/
+desktop-app/dist/
+desktop-app/out/
+
+# OS
+.DS_Store

@@ -1,0 +1,23 @@
+services:
+  vani:
+    build: .
+    image: vani-pbx:latest
+    container_name: vani-pbx
+    network_mode: host
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - VANI_HTTP_PORT=${VANI_HTTP_PORT:-8080}
+      - VANI_ENABLE_SIP=0
+    volumes:
+      - vani_data:/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  vani_data:
