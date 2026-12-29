@@ -1,6 +1,6 @@
 /* Vani Motion Design System — Calibrated CSS Keyframes & Transitions
- * Principles: purposeful restraint, hierarchy via timing, smooth bezier easing,
- * anticipation/follow-through, and full prefers-reduced-motion support.
+ * Purposeful restraint, hierarchy via timing, spring & expo curves,
+ * and strict prefers-reduced-motion support.
  */
 
 :root {
@@ -9,20 +9,19 @@
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 
-  --dur-fast: 160ms;
-  --dur-med: 280ms;
-  --dur-slow: 460ms;
+  --dur-fast: 150ms;
+  --dur-med: 260ms;
+  --dur-slow: 440ms;
 }
 
-/* 1. Tab & Panel Reveal (smooth upward settle, no harsh pop) */
 @keyframes tabReveal {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.992);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
@@ -31,15 +30,14 @@
   animation: tabReveal var(--dur-med) var(--ease-out-expo) both;
 }
 
-/* 2. KPI Entrance (staggered hierarchy for telemetry cards) */
 @keyframes kpiEnter {
   from {
     opacity: 0;
-    transform: translateY(12px) scale(0.97);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
@@ -47,32 +45,32 @@
   animation: kpiEnter var(--dur-slow) var(--ease-out-expo) both;
 }
 .kpi-enter:nth-child(1) { animation-delay: 0ms; }
-.kpi-enter:nth-child(2) { animation-delay: 55ms; }
-.kpi-enter:nth-child(3) { animation-delay: 110ms; }
-.kpi-enter:nth-child(4) { animation-delay: 165ms; }
+.kpi-enter:nth-child(2) { animation-delay: 45ms; }
+.kpi-enter:nth-child(3) { animation-delay: 90ms; }
+.kpi-enter:nth-child(4) { animation-delay: 135ms; }
+.kpi-enter:nth-child(5) { animation-delay: 180ms; }
 
-/* 3. Pulsing Live Indicator (quiet, non-distracting heartbeat) */
 @keyframes livePulse {
   0%, 100% {
     transform: scale(1);
     opacity: 1;
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.5);
   }
   50% {
-    transform: scale(1.12);
+    transform: scale(1.1);
     opacity: 0.9;
-    box-shadow: 0 0 0 6px rgba(16, 185, 129, 0);
+    box-shadow: 0 0 0 5px rgba(16, 185, 129, 0);
   }
 }
 
 .live-dot {
   display: inline-block;
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 999px;
   background: #10b981;
   flex-shrink: 0;
-  animation: livePulse 2.2s var(--ease-in-out) infinite;
+  animation: livePulse 2.4s var(--ease-in-out) infinite;
 }
 
 .live-indicator {
@@ -81,25 +79,18 @@
   gap: 7px;
 }
 
-/* 4. Card Hover Elevation (restrained lift + subtle border focus) */
 .motion-card {
-  transition:
-    transform var(--dur-med) var(--ease-out-expo),
-    box-shadow var(--dur-med) var(--ease-out-expo),
-    border-color var(--dur-med) var(--ease-out-quart);
+  transition: border-color var(--dur-fast) var(--ease-out-quart), background-color var(--dur-fast) var(--ease-out-quart);
 }
 
 .motion-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 12px 28px -10px rgba(2, 6, 23, 0.72);
-  border-color: rgba(148, 163, 184, 0.32);
+  border-color: #323948;
 }
 
-/* 5. Smooth Toast Slide-In (centered bottom pill) */
 @keyframes toastSlideIn {
   from {
     opacity: 0;
-    transform: translate(-50%, 14px) scale(0.96);
+    transform: translate(-50%, 12px) scale(0.96);
   }
   to {
     opacity: 1;
@@ -111,7 +102,6 @@
   animation: toastSlideIn var(--dur-med) var(--ease-out-expo) both;
 }
 
-/* 6. Incoming-Call Ripple (concentric expanding rings for urgent attention) */
 @keyframes callRipple {
   0% {
     transform: scale(0.85);
@@ -136,7 +126,7 @@
   position: absolute;
   inset: -4px;
   border-radius: 999px;
-  border: 2px solid rgba(16, 185, 129, 0.65);
+  border: 2px solid rgba(16, 185, 129, 0.6);
   pointer-events: none;
   animation: callRipple 1.8s var(--ease-out-expo) infinite;
 }
@@ -145,11 +135,10 @@
   animation-delay: 0.9s;
 }
 
-/* 7. Wallboard Popup Spring Entrance (centered top overlay) */
 @keyframes springPopIn {
   0% {
     opacity: 0;
-    transform: translate(-50%, -22px) scale(0.92);
+    transform: translate(-50%, -18px) scale(0.94);
   }
   100% {
     opacity: 1;
@@ -158,10 +147,9 @@
 }
 
 .spring-pop {
-  animation: springPopIn 420ms var(--ease-spring) both;
+  animation: springPopIn 380ms var(--ease-spring) both;
 }
 
-/* 8. Data Visualization Transitions (SVG pie & horizontal bars) */
 @keyframes pieReveal {
   from {
     opacity: 0;
@@ -174,13 +162,13 @@
 }
 
 .svg-pie-animate {
-  animation: pieReveal 560ms var(--ease-out-expo) both;
+  animation: pieReveal 520ms var(--ease-out-expo) both;
 }
 
 .svg-pie-seg {
   transition:
-    stroke-dasharray 520ms var(--ease-out-expo),
-    stroke-dashoffset 520ms var(--ease-out-expo),
+    stroke-dasharray 500ms var(--ease-out-expo),
+    stroke-dashoffset 500ms var(--ease-out-expo),
     opacity var(--dur-fast) var(--ease-out-quart);
 }
 
@@ -195,23 +183,9 @@
 
 .bar-grow {
   transform-origin: left center;
-  animation: barGrow 520ms var(--ease-out-expo) both;
+  animation: barGrow 500ms var(--ease-out-expo) both;
 }
 
-/* 9. Tactile Micro-Interaction Helpers */
-.tactile {
-  transition:
-    transform var(--dur-fast) var(--ease-out-expo),
-    background-color var(--dur-fast) var(--ease-out-quart),
-    border-color var(--dur-fast) var(--ease-out-quart),
-    box-shadow var(--dur-fast) var(--ease-out-quart);
-}
-
-.tactile:active:not(:disabled) {
-  transform: scale(0.96);
-}
-
-/* Accessibility: honor reduced motion preference */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

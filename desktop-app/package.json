@@ -1,6 +1,6 @@
 {
   "name": "vani-clean-phone",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Vani Clean Phone — 24/7 Nepal Police & Emergency SIP Desktop Softphone",
   "main": "main.js",
   "homepage": "https://nepalpolice.gov.np",
@@ -11,6 +11,7 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
+    "test": "node --test test/core.test.js test/probe.test.js",
     "build:linux": "electron-builder --linux AppImage deb",
     "build:win": "electron-builder --win nsis portable"
   },
@@ -22,8 +23,15 @@
     },
     "files": [
       "main.js",
+      "core.js",
+      "probe.js",
       "preload.js",
+      "setup-preload.js",
       "setup.html",
+      "setup.js",
+      "offline.html",
+      "offline.js",
+      "local.css",
       "icon.png"
     ],
     "linux": {

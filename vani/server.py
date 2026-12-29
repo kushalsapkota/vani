@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import base64
+import csv
 import datetime
 import hmac
+import io
 import json
 import mimetypes
 import os
@@ -16,18 +18,25 @@ import subprocess
 import sys
 import threading
 import uuid
+import zipfile
 from http import HTTPStatus
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from vani.ami_client import AsteriskMonitor
+from vani.ami_client import AsteriskMonitor, _run_asterisk_cli
 from vani.asterisk_gen import (
     render_extensions_conf,
     render_pjsip_conf,
     write_and_reload_asterisk,
 )
+from vani.auth import Auth, AuthError, has_role
 from vani.db import Database
+from vani.events import EventHub, serve_sse
+from vani.incidents import IncidentError, Incidents
+from vani.maintenance import backup as maint_backup
+from vani.maintenance import NetworkSampler, default_backup_dir, health as maint_health, storage_summary
 from vani.sip_engine import HuntGroupRouter
 from vani.transcriber import get_stt_status, inspect_wav, transcribe_and_triage
 
@@ -73,8 +82,83 @@ def organize_recordings_dir(rec_dir: str) -> dict[str, int]:
     return {"moved": moved}
 
 
+_REC_UID_RE = re.compile(
+    r"_((?:[A-Za-z][\w-]*-)?\d{9,}\.\d+)(?:_\d+)?\.(?:wav|wav16|mp3)$",
+    re.IGNORECASE,
+)
+
+
+def _enrich_recording_files(
+    files: list[dict[str, Any]], rec_abs: str, db: Database | None
+) -> list[dict[str, Any]]:
+    """Attach desk (answered_by / desk_name) and fallback call metadata from call_logs."""
+    if not db or not files:
+        return files
+    ext_map = {str(e["ext"]): str(e.get("name") or "") for e in db.list_extensions()}
+    path_to_idx: dict[str, int] = {}
+    uid_to_idx: dict[str, int] = {}
+    for idx, item in enumerate(files):
+        rel = str(item.get("path") or "")
+        fn = str(item.get("name") or "")
+        if rel:
+            path_to_idx[rel] = idx
+            path_to_idx[os.path.join(rec_abs, rel)] = idx
+        m = _REC_UID_RE.search(fn)
+        if m:
+            uid_to_idx[m.group(1)] = idx
+
+    matched: dict[int, dict[str, Any]] = {}
+    with db.reader() as conn:
+        path_keys = list(path_to_idx.keys())
+        for i in range(0, len(path_keys), 400):
+            part = path_keys[i : i + 400]
+            rows = conn.execute(
+                f"SELECT call_id, caller, dialed_number, answered_by, status, outcome, duration_sec, recording_path "
+                f"FROM call_logs WHERE recording_path IN ({','.join('?' * len(part))})",
+                part,
+            ).fetchall()
+            for r in rows:
+                idx = path_to_idx.get(r["recording_path"])
+                if idx is not None and idx not in matched:
+                    matched[idx] = dict(r)
+
+        missing_uids = [uid for uid, idx in uid_to_idx.items() if idx not in matched]
+        for i in range(0, len(missing_uids), 400):
+            part = missing_uids[i : i + 400]
+            rows = conn.execute(
+                f"SELECT call_id, caller, dialed_number, answered_by, status, outcome, duration_sec, recording_path "
+                f"FROM call_logs WHERE call_id IN ({','.join('?' * len(part))})",
+                part,
+            ).fetchall()
+            for r in rows:
+                idx = uid_to_idx.get(r["call_id"])
+                if idx is not None and idx not in matched:
+                    matched[idx] = dict(r)
+
+    for idx, item in enumerate(files):
+        row = matched.get(idx)
+        if not row:
+            item.setdefault("answered_by", "")
+            item.setdefault("desk_name", "")
+            continue
+        ans = str(row.get("answered_by") or "")
+        desk_name = f"{ans} {ext_map[ans]}".strip() if ans and ext_map.get(ans) else ans
+        item["answered_by"] = ans
+        item["desk_name"] = desk_name
+        item["caller"] = str(row.get("caller") or "")
+        item["dialed_number"] = str(row.get("dialed_number") or "")
+        item["call_id"] = str(row.get("call_id") or "")
+        if not item.get("duration_sec") and row.get("duration_sec"):
+            item["duration_sec"] = float(row["duration_sec"])
+    return files
+
+
 def browse_recordings_dir(
-    rec_dir: str, rel_path: str = "", mode: str = "weekly", query: str = ""
+    rec_dir: str,
+    rel_path: str = "",
+    mode: str = "weekly",
+    query: str = "",
+    db: Database | None = None,
 ) -> dict[str, Any]:
     """Browse recordings like a file manager (weekly->daily or daily folders)."""
     rec_abs = os.path.abspath(rec_dir)
@@ -106,7 +190,8 @@ def browse_recordings_dir(
                         }
                     )
         matched.sort(key=lambda x: x["mtime"], reverse=True)
-        return {"path": "", "breadcrumbs": [], "folders": [], "files": matched[:200]}
+        top = _enrich_recording_files(matched[:200], rec_abs, db)
+        return {"path": "", "breadcrumbs": [], "folders": [], "files": top}
 
     # Daily flat-folder virtual view (flattens YYYY-Www/YYYY-MM-DD into YYYY-MM-DD)
     if mode == "daily" and not clean_rel:
@@ -141,6 +226,7 @@ def browse_recordings_dir(
                         }
                     )
         folders = sorted(day_map.values(), key=lambda x: x["name"], reverse=True)
+        _enrich_recording_files(root_files, rec_abs, db)
         return {"path": "", "breadcrumbs": [], "folders": folders, "files": root_files}
 
     # Standard hierarchical folder view (Weekly -> Daily -> Files)
@@ -188,6 +274,7 @@ def browse_recordings_dir(
             )
 
     files.sort(key=lambda x: x["mtime"], reverse=True)
+    _enrich_recording_files(files, rec_abs, db)
     crumbs = []
     if clean_rel:
         acc = []
@@ -216,9 +303,47 @@ class VaniContext:
         self.monitor = monitor
         self.admin_user = admin_user
         self.admin_pass = admin_pass
+        self.auth = Auth(db, admin_user=admin_user, admin_pass=admin_pass)
+        self.incidents = Incidents(db)
+        self.events = EventHub()
+        self.net_sampler = NetworkSampler()
+        if hasattr(self.router, "set_event_callback"):
+            self.router.set_event_callback(lambda kind, data=None: self.events.publish(kind, data))
+
+    def emit(self, event_type: str, data: Any = None) -> None:
+        try:
+            self.events.publish(event_type, data)
+        except Exception:
+            pass
 
     def sync_asterisk(self) -> dict[str, Any]:
         return write_and_reload_asterisk(self.db, self.asterisk_dir)
+
+    def trunk_health(self) -> dict[str, dict[str, str]]:
+        trunks = self.db.list_trunks()
+        if not trunks:
+            return {}
+        if shutil.which("asterisk") is None:
+            return {str(t["id"]): {"status": "SIMULATOR", "detail": "Simulator mode"} for t in trunks}
+        try:
+            out = _run_asterisk_cli("pjsip show endpoints")
+        except Exception:
+            out = ""
+        res: dict[str, dict[str, str]] = {}
+        for t in trunks:
+            tid = str(t["id"])
+            ep = f"trunk-{tid}"
+            state = "UNKNOWN"
+            for line in out.splitlines():
+                if ep in line and "Endpoint:" in line:
+                    low = line.lower()
+                    if "unavailable" in low:
+                        state = "UNREACHABLE"
+                    elif "not in use" in low or "in use" in low or "avail" in low:
+                        state = "ONLINE"
+                    break
+            res[tid] = {"status": state, "endpoint": ep}
+        return res
 
     def check_auth(self, auth_header: str | None) -> bool:
         """Verify HTTP Basic Auth when VANI_ADMIN_PASS is configured."""
@@ -246,7 +371,7 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
             if os.environ.get("VANI_QUIET_LOGS") != "1":
                 sys.stderr.write(f"[vani-http] {self.address_string()} - {format % args}\n")
 
-        def _send_json(self, payload: Any, status: int = 200) -> None:
+        def _send_json(self, payload: Any, status: int = 200, headers: dict[str, str] | None = None) -> None:
             body = json.dumps(payload).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -254,12 +379,62 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
+            if headers:
+                for k, v in headers.items():
+                    self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
 
-        def _require_auth(self) -> bool:
-            if ctx.check_auth(self.headers.get("Authorization")):
-                return True
+        def _send_auth_error(self, err: AuthError) -> None:
+            headers = {}
+            retry = getattr(err, "retry_after", None)
+            if retry is not None:
+                headers["Retry-After"] = str(int(retry))
+            self._send_json(
+                {"error": str(err), "code": type(err).__name__.lower()},
+                getattr(err, "status", 400),
+                headers=headers or None,
+            )
+
+        def _client_ip(self) -> str:
+            return self.client_address[0] if self.client_address else ""
+
+        def _session_token(self) -> str:
+            raw = self.headers.get("Cookie", "")
+            if not raw:
+                return ""
+            c = SimpleCookie()
+            try:
+                c.load(raw)
+            except Exception:
+                return ""
+            m = c.get("vani_session")
+            return m.value if m else ""
+
+        def _current_user(self) -> dict[str, Any] | None:
+            tok = self._session_token()
+            if tok:
+                u = ctx.auth.user_for_token(tok)
+                if u:
+                    return u
+            auth_hdr = self.headers.get("Authorization")
+            if auth_hdr:
+                u = ctx.auth.user_for_basic(auth_hdr, ip=self._client_ip())
+                if u:
+                    return u
+                if ctx.admin_pass and ctx.check_auth(auth_hdr):
+                    return {"id": 0, "username": ctx.admin_user, "role": "admin", "display_name": ctx.admin_user, "ext": ""}
+            return None
+
+        def _require_auth(self, min_role: str = "operator") -> dict[str, Any] | None:
+            user = self._current_user()
+            if user:
+                if not has_role(user, min_role):
+                    self._send_json({"error": "Permission denied"}, 403)
+                    return None
+                return user
+            if not ctx.admin_pass and not ctx.auth.list_users():
+                return {"id": 0, "username": "local", "role": "admin", "display_name": "Local Operator", "ext": ""}
             body = json.dumps({"error": "Authentication required"}).encode("utf-8")
             self.send_response(HTTPStatus.UNAUTHORIZED)
             self.send_header("WWW-Authenticate", 'Basic realm="Vani Emergency PBX"')
@@ -267,7 +442,18 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-            return False
+
+        def _send_auth_error(self, err: AuthError) -> None:
+            headers = {}
+            retry = getattr(err, "retry_after", None)
+            if retry is not None:
+                headers["Retry-After"] = str(int(retry))
+            self._send_json(
+                {"error": str(err), "code": type(err).__name__.lower()},
+                getattr(err, "status", 400),
+                headers=headers or None,
+            )
+            return None
 
         def _read_json(self) -> dict[str, Any]:
             length = int(self.headers.get("Content-Length", "0") or "0")
@@ -279,6 +465,8 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
         def _serve_static(self, rel_path: str) -> None:
             if rel_path in ("", "/"):
                 rel_path = "index.html"
+            elif rel_path in ("/login", "/login/"):
+                rel_path = "login.html"
             elif rel_path in ("/phone", "/phone/"):
                 rel_path = "phone.html"
             elif rel_path in ("/wallboard", "/wallboard/"):
@@ -312,11 +500,27 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
                 )
                 return
 
-            if not self._require_auth():
-                return
-
             if not path.startswith("/api/"):
                 self._serve_static(path)
+                return
+
+            if path == "/api/me":
+                user = self._current_user()
+                if user:
+                    self._send_json({"user": user, "setup_mode": False})
+                    return
+                if not ctx.admin_pass and not ctx.auth.list_users():
+                    self._send_json({"user": None, "setup_mode": True})
+                    return
+                self._send_json({"error": "Authentication required"}, 401)
+                return
+
+            actor = self._require_auth()
+            if not actor:
+                return
+
+            if path == "/api/events":
+                serve_sse(self, ctx.events, authorized=lambda: self._current_user() is not None or (not ctx.admin_pass and not ctx.auth.list_users()))
                 return
 
             if path == "/api/status":
@@ -331,7 +535,7 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
                         "call_stats": ctx.db.get_call_stats(),
                         "reports": ctx.db.get_reports(),
                         "asterisk_channels": ctx.monitor.get_active_channels() if ctx.monitor else [],
-                        "auth_enabled": bool(ctx.admin_pass),
+                        "auth_enabled": bool(ctx.admin_pass) or bool(ctx.auth.list_users()),
                         "sip_port": ctx.router.sip_port,
                         "extensions": ctx.db.list_extensions(),
                         "hunt_groups": ctx.db.list_hunt_groups(),
@@ -340,8 +544,267 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
                         "active_calls": ctx.router.get_active_calls(),
                         "call_logs": ctx.db.list_call_logs(limit=30),
                         "triage_notes": ctx.db.list_triage_notes(limit=50),
+                        "incident_totals": ctx.incidents.incident_totals(),
+                        "callback_totals": ctx.incidents.callback_totals(),
+                        "shift_notes": ctx.incidents.list_shift_notes(),
+                        "trunk_health": ctx.trunk_health(),
+                        "caller_flags": ctx.db.list_caller_flags(),
                     }
                 )
+                return
+
+            if path == "/api/incidents":
+                qs = parse_qs(urlparse(self.path).query)
+                status_f = (qs.get("status", [None])[0] or None)
+                q = (qs.get("q", [""])[0] or "").strip()
+                limit = int(qs.get("limit", ["50"])[0] or "50")
+                before_id = qs.get("before_id", [None])[0]
+                items = ctx.incidents.list(status=status_f, q=q, limit=limit, before_id=int(before_id) if before_id else None)
+                self._send_json({"incidents": items})
+                return
+
+            if path.startswith("/api/incidents/"):
+                inc_id = unquote(path.split("/")[3])
+                try:
+                    self._send_json({"incident": ctx.incidents.get(inc_id)})
+                except IncidentError as e:
+                    self._send_json({"error": str(e), "code": e.code}, e.status)
+                return
+
+            if path == "/api/callbacks":
+                qs = parse_qs(urlparse(self.path).query)
+                status_f = (qs.get("status", [None])[0] or None)
+                limit = int(qs.get("limit", ["100"])[0] or "100")
+                self._send_json({"callbacks": ctx.incidents.list_callbacks(status=status_f, limit=limit)})
+                return
+
+            if path.startswith("/api/callers/") and path.endswith("/history"):
+                number = unquote(path.split("/")[3])
+                qs = parse_qs(urlparse(self.path).query)
+                limit = int(qs.get("limit", ["50"])[0] or "50")
+                self._send_json(ctx.incidents.caller_history(number, limit=limit))
+                return
+
+            if path == "/api/users":
+                if not self._require_auth("admin"):
+                    return
+                self._send_json({"users": ctx.auth.list_users()})
+                return
+
+            if path == "/api/audit":
+                if not self._require_auth("admin"):
+                    return
+                qs = parse_qs(urlparse(self.path).query)
+                limit = int(qs.get("limit", ["100"])[0] or "100")
+                before_id = qs.get("before_id", [None])[0]
+                self._send_json({"audit": ctx.auth.list_audit(limit=limit, before_id=int(before_id) if before_id else None)})
+                return
+
+            if path == "/api/health":
+                if not self._require_auth("admin"):
+                    return
+                rec_dir = os.path.abspath(os.environ.get("VANI_RECORDINGS_DIR", "/data/recordings"))
+                bdir = default_backup_dir(ctx.db.db_path)
+                res = maint_health(ctx.db.db_path, dirs=[rec_dir], backup_dir=bdir)
+                res["asterisk_installed"] = shutil.which("asterisk") is not None
+                res["db_path"] = ctx.db.db_path
+                self._send_json(res)
+                return
+
+            if path == "/api/backups":
+                if not self._require_auth("admin"):
+                    return
+                bdir = default_backup_dir(ctx.db.db_path)
+                items = []
+                if os.path.isdir(bdir):
+                    for fn in sorted(os.listdir(bdir), reverse=True):
+                        if not fn.endswith(".tar.gz"):
+                            continue
+                        full = os.path.join(bdir, fn)
+                        if os.path.isfile(full):
+                            st_f = os.stat(full)
+                            items.append({"filename": fn, "size": st_f.st_size, "mtime": int(st_f.st_mtime), "url": f"/api/backup/download?file={quote(fn)}"})
+                self._send_json({"backups": items, "backup_dir": bdir})
+                return
+
+            if path == "/api/backup/download":
+                if not self._require_auth("admin"):
+                    return
+                bdir = os.path.abspath(default_backup_dir(ctx.db.db_path))
+                qs = parse_qs(urlparse(self.path).query)
+                fn = os.path.basename((qs.get("file", [""])[0] or "").strip())
+                target = os.path.normpath(os.path.join(bdir, fn))
+                if not fn or not fn.endswith(".tar.gz") or not target.startswith(bdir + os.sep) or not os.path.isfile(target):
+                    self._send_json({"error": "Backup not found"}, 404)
+                    return
+                with open(target, "rb") as f:
+                    data = f.read()
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/gzip")
+                self.send_header("Content-Disposition", f'attachment; filename="{fn}"')
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+
+            if path == "/api/caller-flags":
+                self._send_json({"caller_flags": ctx.db.list_caller_flags()})
+                return
+
+            if path.startswith("/api/extensions/") and path.endswith("/provisioning"):
+                if not self._require_auth("admin"):
+                    return
+                ext = unquote(path.split("/")[3])
+                row = ctx.db.get_extension(ext)
+                if not row:
+                    self._send_json({"error": "Extension not found"}, 404)
+                    return
+                qs = parse_qs(urlparse(self.path).query)
+                fmt = (qs.get("format", ["json"])[0] or "json").strip().lower()
+                srv = (qs.get("server", [""])[0] or self.headers.get("Host", "localhost").split(":")[0]).strip()
+                sip_port = int(ctx.router.sip_port or 5060)
+                if fmt == "cisco":
+                    from xml.sax.saxutils import escape as xml_esc
+                    mac = re.sub(r"[^0-9A-Fa-f]", "", qs.get("mac", ["000000000000"])[0] or "000000000000").upper()[:12] or "000000000000"
+                    xml = (
+                        f"<device>\n  <deviceProtocol>SIP</deviceProtocol>\n"
+                        f"  <devicePool><callManagerGroup><members><member priority=\"0\"><callManager>"
+                        f"<ports><sipPort>{sip_port}</sipPort></ports><processNodeName>{xml_esc(srv)}</processNodeName>"
+                        f"</callManager></member></members></callManagerGroup></devicePool>\n"
+                        f"  <sipProfile><sipLines><line button=\"1\">\n"
+                        f"    <featureID>9</featureID>\n"
+                        f"    <featureLabel>{xml_esc(row['name'])}</featureLabel>\n"
+                        f"    <proxy>{xml_esc(srv)}</proxy>\n"
+                        f"    <port>{sip_port}</port>\n"
+                        f"    <name>{xml_esc(row['ext'])}</name>\n"
+                        f"    <displayName>{xml_esc(row['name'])}</displayName>\n"
+                        f"    <authName>{xml_esc(row['ext'])}</authName>\n"
+                        f"    <authPassword>{xml_esc(row.get('sip_password', ''))}</authPassword>\n"
+                        f"  </line></sipLines></sipProfile>\n</device>\n"
+                    ).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/xml; charset=utf-8")
+                    self.send_header("Content-Disposition", f'attachment; filename="SEP{mac}.cnf.xml"')
+                    self.send_header("Content-Length", str(len(xml)))
+                    self.end_headers()
+                    self.wfile.write(xml)
+                    return
+                self._send_json({
+                    "ext": row["ext"],
+                    "name": row["name"],
+                    "server": srv,
+                    "sip_port": sip_port,
+                    "ws_port": 8089,
+                    "sip_password": row.get("sip_password", ""),
+                })
+                return
+
+            if path == "/api/shift-notes":
+                self._send_json({"shift_notes": ctx.incidents.list_shift_notes()})
+                return
+
+            if path == "/api/logs.csv":
+                qs = parse_qs(urlparse(self.path).query)
+                q = (qs.get("q", [""])[0] or "").strip()
+                status = (qs.get("status", [""])[0] or "").strip()
+                from_ = qs.get("from", [None])[0] or None
+                to = qs.get("to", [None])[0] or None
+                raw_limit = (qs.get("limit", [""])[0] or "").strip()
+                if raw_limit and raw_limit.lower() != "all":
+                    logs = ctx.db.list_call_logs(
+                        limit=int(raw_limit), q=q, status=status, from_=from_, to=to
+                    )
+                else:
+                    logs = ctx.db.iter_call_logs(q=q, status=status, from_=from_, to=to)
+                buf = io.StringIO()
+                w = csv.writer(buf)
+                w.writerow(["id", "call_id", "caller", "dialed_number", "status", "answered_by", "duration_sec", "started_at", "simulated"])
+                for r in logs:
+                    w.writerow([r.get("id"), r.get("call_id"), r.get("caller"), r.get("dialed_number"), r.get("status"), r.get("answered_by"), r.get("duration_sec"), r.get("started_at"), r.get("simulated")])
+                data = buf.getvalue().encode("utf-8")
+                tag = "-".join(re.sub(r"[^A-Za-z0-9._-]", "", x) for x in (from_, to) if x)
+                fname = f"vani-call-log-{tag}.csv" if tag else "vani-call-log.csv"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+
+            if path == "/api/logs/recordings.zip":
+                qs = parse_qs(urlparse(self.path).query)
+                q = (qs.get("q", [""])[0] or "").strip()
+                status = (qs.get("status", [""])[0] or "").strip()
+                from_ = qs.get("from", [None])[0] or None
+                to = qs.get("to", [None])[0] or None
+                rec_dir = os.path.abspath(os.environ.get("VANI_RECORDINGS_DIR", "/data/recordings"))
+                by_name: dict[str, str] | None = None
+                seen_paths: set[str] = set()
+                seen_arc: set[str] = set()
+                zip_buf = io.BytesIO()
+                added = 0
+                with zipfile.ZipFile(zip_buf, "w", compression=zipfile.ZIP_STORED) as zf:
+                    for r in ctx.db.iter_call_logs(q=q, status=status, from_=from_, to=to):
+                        rp = str(r.get("recording_path") or "").strip()
+                        if not rp:
+                            continue
+                        target = ""
+                        cand = os.path.normpath(rp if os.path.isabs(rp) else os.path.join(rec_dir, rp.lstrip("/\\")))
+                        if cand.startswith(rec_dir + os.sep) and os.path.isfile(cand):
+                            target = cand
+                        elif os.path.isdir(rec_dir):
+                            if by_name is None:
+                                by_name = {}
+                                for root_d, _, fns in os.walk(rec_dir):
+                                    for fn in fns:
+                                        if fn.lower().endswith(AUDIO_EXTS) and fn not in by_name:
+                                            by_name[fn] = os.path.join(root_d, fn)
+                            target = by_name.get(os.path.basename(rp), "")
+                        if not target or target in seen_paths or not os.path.isfile(target):
+                            continue
+                        seen_paths.add(target)
+                        arc = os.path.basename(target)
+                        if arc in seen_arc:
+                            base, ext = os.path.splitext(arc)
+                            arc = f"{base}_{r.get('id')}{ext}"
+                        seen_arc.add(arc)
+                        zf.write(target, arcname=arc)
+                        added += 1
+                if added == 0:
+                    self._send_json({"error": "No recordings found for this filter."}, 404)
+                    return
+                data = zip_buf.getvalue()
+                tag = "-".join(re.sub(r"[^A-Za-z0-9._-]", "", x) for x in (from_, to) if x)
+                fname = f"vani-recordings-{tag}.zip" if tag else "vani-recordings.zip"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+
+            if path == "/api/reports.csv":
+                qs = parse_qs(urlparse(self.path).query)
+                rep = ctx.db.get_reports(
+                    from_=(qs.get("from", [None])[0] or None),
+                    to=(qs.get("to", [None])[0] or None),
+                )
+                buf = io.StringIO()
+                w = csv.writer(buf)
+                w.writerow(["metric", "value"])
+                totals = rep.get("totals") or rep
+                for k, v in totals.items():
+                    if not isinstance(v, (list, dict)):
+                        w.writerow([k, v])
+                data = buf.getvalue().encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", 'attachment; filename="vani-reports.csv"')
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
                 return
 
             if path == "/api/triage":
@@ -349,7 +812,26 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
                 return
 
             if path == "/api/reports":
-                self._send_json(ctx.db.get_reports())
+                qs = parse_qs(urlparse(self.path).query)
+                rep = ctx.db.get_reports(
+                    from_=(qs.get("from", [None])[0] or None),
+                    to=(qs.get("to", [None])[0] or None),
+                )
+                rep["sla"] = ctx.incidents.sla_summary()
+                self._send_json(rep)
+                return
+
+            if path == "/api/analytics/system":
+                if not self._require_auth("supervisor"):
+                    return
+                rec_dir = os.path.abspath(os.environ.get("VANI_RECORDINGS_DIR", "/data/recordings"))
+                bdir = default_backup_dir(ctx.db.db_path)
+                self._send_json(
+                    {
+                        "storage": storage_summary(ctx.db.db_path, rec_dir, bdir),
+                        "network": ctx.net_sampler.sample(),
+                    }
+                )
                 return
 
             if path == "/api/forward-presets":
@@ -445,7 +927,7 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
                 rel_path = (qs.get("path", [""])[0] or "").strip()
                 mode = (qs.get("mode", ["weekly"])[0] or "weekly").strip()
                 query = (qs.get("q", [""])[0] or "").strip()
-                self._send_json(browse_recordings_dir(rec_dir, rel_path, mode, query))
+                self._send_json(browse_recordings_dir(rec_dir, rel_path, mode, query, db=ctx.db))
                 return
 
             if path == "/api/recordings":
@@ -535,7 +1017,25 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
                 return
 
             if path == "/api/logs":
-                self._send_json({"call_logs": ctx.db.list_call_logs(limit=50)})
+                qs = parse_qs(urlparse(self.path).query)
+                q = (qs.get("q", [""])[0] or "").strip()
+                status = (qs.get("status", [""])[0] or "").strip()
+                from_ = qs.get("from", [None])[0] or None
+                to = qs.get("to", [None])[0] or None
+                items = ctx.db.list_call_logs(
+                    limit=int(qs.get("limit", ["50"])[0] or "50"),
+                    q=q,
+                    status=status,
+                    from_=from_,
+                    to=to,
+                )
+                summary = ctx.db.summarize_call_logs(
+                    q=q,
+                    status=status,
+                    from_=from_,
+                    to=to,
+                )
+                self._send_json({"call_logs": items, "logs": items, "summary": summary})
                 return
 
             if path == "/api/asterisk/config":
@@ -551,10 +1051,46 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:  # noqa: N802
             path = urlparse(self.path).path
-            is_local_asterisk = self.client_address[0] in ("127.0.0.1", "::1")
-            if not (path in ("/api/triage/ingest", "/api/calls/record") and is_local_asterisk):
-                if not self._require_auth():
+            if path in ("/api/login", "/api/logout", "/api/setup"):
+                try:
+                    body = self._read_json()
+                except json.JSONDecodeError:
+                    self._send_json({"error": "Invalid JSON body"}, 400)
                     return
+                ip = self._client_ip()
+                if path == "/api/login":
+                    try:
+                        token, user = ctx.auth.login(body.get("username", ""), body.get("password", ""), ip=ip)
+                        cookie = f"vani_session={token}; HttpOnly; SameSite=Lax; Path=/"
+                        self._send_json({"user": user}, 200, headers={"Set-Cookie": cookie})
+                    except AuthError as e:
+                        self._send_auth_error(e)
+                    return
+                if path == "/api/setup":
+                    try:
+                        fwd = bool(self.headers.get("X-Forwarded-For"))
+                        ctx.auth.setup(body.get("username", ""), body.get("password", ""), ip=ip, forwarded=fwd)
+                        token, user = ctx.auth.login(body.get("username", ""), body.get("password", ""), ip=ip)
+                        cookie = f"vani_session={token}; HttpOnly; SameSite=Lax; Path=/"
+                        self._send_json({"user": user}, 201, headers={"Set-Cookie": cookie})
+                    except AuthError as e:
+                        self._send_auth_error(e)
+                    return
+                if path == "/api/logout":
+                    tok = self._session_token()
+                    if tok:
+                        ctx.auth.logout(tok, ip=ip)
+                    cookie = "vani_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"
+                    self._send_json({"ok": True}, 200, headers={"Set-Cookie": cookie})
+                    return
+
+            is_local_asterisk = self.client_address[0] in ("127.0.0.1", "::1")
+            actor = None
+            if not (path in ("/api/triage/ingest", "/api/calls/record") and is_local_asterisk):
+                actor = self._require_auth()
+                if not actor:
+                    return
+            actor_name = (actor or {}).get("username", "system")
 
             # Support raw audio/wav upload directly from Asterisk or Clean Phone app
             ctype = (self.headers.get("Content-Type") or "").lower()
@@ -578,6 +1114,7 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
                     audio_path=wav_path,
                     **{k: v for k, v in result.items() if k != "matched_keywords"},
                 )
+                ctx.emit("triage", {"id": note.get("id")})
                 self._send_json({"triage_note": note, "triage": result}, 201)
                 return
 
@@ -608,6 +1145,7 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
                     audio_path=audio_path,
                     **{k: v for k, v in result.items() if k != "matched_keywords"},
                 )
+                ctx.emit("triage", {"id": note.get("id")})
                 self._send_json({"triage_note": note, "triage": result}, 201)
                 return
 
@@ -622,6 +1160,7 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
                 if not updated:
                     self._send_json({"error": "Triage note not found"}, 404)
                     return
+                ctx.emit("triage", {"id": note_id})
                 self._send_json({"triage_note": updated})
                 return
 
@@ -635,6 +1174,7 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
                 if not updated:
                     self._send_json({"error": "Triage note not found"}, 404)
                     return
+                ctx.emit("triage", {"id": note_id})
                 self._send_json({"triage_note": updated})
                 return
 
@@ -652,6 +1192,7 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
                     self._send_json({"error": str(exc)}, 409)
                     return
                 sync = ctx.sync_asterisk()
+                ctx.emit("config", {"ext": ext})
                 self._send_json({"extension": created, "asterisk": sync}, 201)
                 return
 
@@ -666,12 +1207,14 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
                 if not ok:
                     self._send_json({"error": "Extension not found"}, 404)
                     return
+                ctx.emit("config", {"ext": ext})
                 self._send_json({"ext": ext, "status": status})
                 return
 
             if path.startswith("/api/extensions/") and path.endswith("/answer"):
                 ext = path.split("/")[3]
                 res = ctx.router.answer_ringing_extension(ext)
+                ctx.emit("call", {"ext": ext})
                 self._send_json(res)
                 return
 
@@ -704,15 +1247,21 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
                 port = int(body.get("port", 5060))
                 username = str(body.get("username", "")).strip()
                 password = str(body.get("password", ""))
+                match_ip = str(body.get("match_ip", "")).strip()
+                outbound_proxy = str(body.get("outbound_proxy", "")).strip()
                 if not name or not host:
                     self._send_json({"error": "name and host are required"}, 400)
                     return
                 try:
-                    trunk = ctx.db.add_trunk(name, host, port, username, password)
+                    trunk = ctx.db.add_trunk(
+                        name, host, port, username, password,
+                        match_ip=match_ip, outbound_proxy=outbound_proxy,
+                    )
                 except Exception as exc:
                     self._send_json({"error": str(exc)}, 409)
                     return
                 sync = ctx.sync_asterisk()
+                ctx.emit("config", {"trunk": trunk.get("id")})
                 self._send_json({"trunk": trunk, "asterisk": sync}, 201)
                 return
 
@@ -748,15 +1297,20 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
             if path == "/api/forward-presets":
                 label = str(body.get("label", "")).strip()
                 target_number = str(body.get("target_number", "")).strip()
+                short_code = str(body.get("short_code", "")).strip()
                 if not label or not target_number:
                     self._send_json({"error": "label and target_number are required"}, 400)
                     return
                 try:
-                    preset = ctx.db.add_forward_preset(label, target_number)
+                    preset = ctx.db.add_forward_preset(label, target_number, short_code=short_code)
                 except Exception as exc:
                     self._send_json({"error": str(exc)}, 409)
                     return
-                self._send_json({"preset": preset}, 201)
+                sync = ctx.sync_asterisk()
+                ctx.emit("config", {"preset": preset.get("id")})
+                if actor and actor.get("id"):
+                    ctx.auth.audit(actor, "preset.add", str(preset.get("target_number", "")), preset.get("label", ""), ip=self._client_ip())
+                self._send_json({"preset": preset, "asterisk": sync}, 201)
                 return
 
             if path == "/api/calls/transfer":
@@ -866,7 +1420,203 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
 
             if path == "/api/asterisk/reload":
                 sync = ctx.sync_asterisk()
+                ctx.emit("status")
                 self._send_json(sync)
+                return
+
+            if path.startswith("/api/triage/") and path.endswith("/reopen"):
+                try:
+                    note_id = int(path.split("/")[3])
+                except ValueError:
+                    self._send_json({"error": "Invalid triage note id"}, 400)
+                    return
+                updated = ctx.db.reopen_triage_note(note_id, actor=actor_name)
+                if not updated:
+                    self._send_json({"error": "Triage note not found"}, 404)
+                    return
+                ctx.emit("triage", {"id": note_id})
+                self._send_json({"triage_note": updated})
+                return
+
+            if path == "/api/incidents":
+                try:
+                    inc = ctx.incidents.create(body, user=actor_name, allow_duplicate=bool(body.get("allow_duplicate")))
+                    ctx.emit("incident", {"id": inc.get("id")})
+                    self._send_json({"incident": inc}, 201)
+                except IncidentError as e:
+                    payload: dict[str, Any] = {"error": str(e), "code": e.code}
+                    if getattr(e, "current", None) is not None:
+                        payload["current"] = e.current
+                    self._send_json(payload, e.status)
+                return
+
+            if path.startswith("/api/incidents/") and path.endswith("/notes"):
+                inc_id = unquote(path.split("/")[3])
+                try:
+                    inc = ctx.incidents.add_note(inc_id, body.get("text", ""), user=actor_name)
+                    ctx.emit("incident", {"id": inc.get("id")})
+                    self._send_json({"incident": inc})
+                except IncidentError as e:
+                    self._send_json({"error": str(e), "code": e.code}, e.status)
+                return
+
+            if path.startswith("/api/callbacks/") and path.split("/")[4:] in (["claim"], ["release"], ["attempt"], ["done"]):
+                parts = path.split("/")
+                cb_id = unquote(parts[3])
+                verb = parts[4]
+                force = bool(body.get("force"))
+                try:
+                    if verb == "claim":
+                        cb = ctx.incidents.claim(cb_id, actor_name, force=force)
+                    elif verb == "release":
+                        cb = ctx.incidents.release(cb_id, actor_name, force=force)
+                    elif verb == "attempt":
+                        cb = ctx.incidents.record_attempt(cb_id, actor_name, body.get("note", ""), release=bool(body.get("release")))
+                    else:
+                        cb = ctx.incidents.done(cb_id, actor_name, body.get("outcome", ""), missed_count=body.get("missed_count"), force=force)
+                    ctx.emit("callback", {"id": cb.get("id")})
+                    self._send_json({"callback": cb})
+                except IncidentError as e:
+                    payload = {"error": str(e), "code": e.code}
+                    if getattr(e, "current", None) is not None:
+                        payload["current"] = e.current
+                    self._send_json(payload, e.status)
+                return
+
+            if path == "/api/users":
+                if not self._require_auth("admin"):
+                    return
+                try:
+                    u = ctx.auth.create_user(
+                        body.get("username", ""),
+                        body.get("password", ""),
+                        role=body.get("role", "operator"),
+                        display_name=body.get("display_name", ""),
+                        ext=body.get("ext", ""),
+                        actor=actor,
+                        ip=self._client_ip(),
+                    )
+                    self._send_json({"user": u}, 201)
+                except AuthError as e:
+                    self._send_auth_error(e)
+                return
+
+            if path == "/api/me/password":
+                try:
+                    ctx.auth.change_password(actor, body.get("old_password", ""), body.get("new_password", ""), ip=self._client_ip(), token=self._session_token() or None)
+                    self._send_json({"ok": True})
+                except AuthError as e:
+                    self._send_auth_error(e)
+                return
+
+            if path == "/api/caller-flags":
+                try:
+                    flag = ctx.db.set_caller_flag(
+                        body.get("number", ""),
+                        body.get("tag", "KNOWN"),
+                        body.get("note", ""),
+                        updated_by=actor_name,
+                    )
+                    ctx.emit("status")
+                    self._send_json({"caller_flag": flag}, 201)
+                except ValueError as e:
+                    self._send_json({"error": str(e)}, 400)
+                return
+
+            if path.startswith("/api/extensions/") and path.endswith("/password"):
+                if not self._require_auth("admin"):
+                    return
+                ext = unquote(path.split("/")[3])
+                if not ctx.db.get_extension(ext):
+                    self._send_json({"error": "Extension not found"}, 404)
+                    return
+                new_pwd = ctx.db.set_extension_password(ext, body.get("password") or None)
+                sync = ctx.sync_asterisk()
+                ctx.emit("config", {"ext": ext})
+                if actor and actor.get("id"):
+                    ctx.auth.audit(actor, "extension.password", ext, ip=self._client_ip())
+                self._send_json({"ext": ext, "sip_password": new_pwd, "asterisk": sync})
+                return
+
+            if path == "/api/shift-notes":
+                try:
+                    note = ctx.incidents.add_shift_note(body.get("message", ""), actor_name, level=body.get("level", "INFO"))
+                    ctx.emit("status")
+                    self._send_json({"shift_note": note}, 201)
+                except IncidentError as e:
+                    self._send_json({"error": str(e), "code": e.code}, e.status)
+                return
+
+            if path == "/api/backup":
+                if not self._require_auth("admin"):
+                    return
+                rec_dir = os.path.abspath(os.environ.get("VANI_RECORDINGS_DIR", "/data/recordings"))
+                bdir = default_backup_dir(ctx.db.db_path)
+                try:
+                    res = maint_backup(ctx.db.db_path, recordings=rec_dir if os.path.isdir(rec_dir) else None, dest_dir=bdir)
+                    fn = os.path.basename(res.get("path", ""))
+                    res["filename"] = fn
+                    res["url"] = f"/api/backup/download?file={quote(fn)}" if fn else ""
+                    self._send_json(res)
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 500)
+                return
+
+            self._send_json({"error": "Unknown API endpoint"}, 404)
+
+        def do_PATCH(self) -> None:  # noqa: N802
+            actor = self._require_auth()
+            if not actor:
+                return
+            path = urlparse(self.path).path
+            try:
+                body = self._read_json()
+            except json.JSONDecodeError:
+                self._send_json({"error": "Invalid JSON body"}, 400)
+                return
+
+            if path.startswith("/api/incidents/"):
+                inc_id = unquote(path.split("/")[3])
+                version = body.pop("version", None)
+                try:
+                    inc = ctx.incidents.update(inc_id, body, version, user=actor.get("username", ""))
+                    ctx.emit("incident", {"id": inc.get("id")})
+                    self._send_json({"incident": inc})
+                except IncidentError as e:
+                    payload: dict[str, Any] = {"error": str(e), "code": e.code}
+                    if getattr(e, "current", None) is not None:
+                        payload["current"] = e.current
+                    self._send_json(payload, e.status)
+                return
+
+            if path.startswith("/api/caller-flags/"):
+                num = unquote(path.split("/")[3])
+                if not ctx.db.clear_caller_flag(num):
+                    self._send_json({"error": "Caller flag not found"}, 404)
+                    return
+                ctx.emit("status")
+                self._send_json({"deleted": num})
+                return
+
+            if path.startswith("/api/shift-notes/"):
+                nid = unquote(path.split("/")[3])
+                try:
+                    note = ctx.incidents.clear_shift_note(nid, actor.get("username", "") if (actor := self._require_auth()) else "")
+                    ctx.emit("status")
+                    self._send_json({"shift_note": note})
+                except IncidentError as e:
+                    self._send_json({"error": str(e), "code": e.code}, e.status)
+                return
+
+            if path.startswith("/api/users/"):
+                if not self._require_auth("admin"):
+                    return
+                uid = unquote(path.split("/")[3])
+                try:
+                    u = ctx.auth.update_user(uid, body, actor=actor, ip=self._client_ip(), keep_token=self._session_token() or None)
+                    self._send_json({"user": u})
+                except AuthError as e:
+                    self._send_auth_error(e)
                 return
 
             self._send_json({"error": "Unknown API endpoint"}, 404)
@@ -883,16 +1633,18 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
 
             if path.startswith("/api/hunt-groups/"):
                 number = path.split("/")[3]
+                members = body.get("members") if body.get("members") is not None else body.get("ring_order")
                 grp = ctx.db.update_hunt_group(
                     number,
                     name=body.get("name"),
                     ring_timeout=body.get("ring_timeout"),
-                    member_exts=body.get("members"),
+                    member_exts=members,
                 )
                 if not grp:
                     self._send_json({"error": "Hunt group not found"}, 404)
                     return
                 sync = ctx.sync_asterisk()
+                ctx.emit("config", {"number": number})
                 self._send_json({"hunt_group": grp, "asterisk": sync})
                 return
 
@@ -932,7 +1684,41 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
                 if not ctx.db.delete_forward_preset(pid):
                     self._send_json({"error": "Preset not found"}, 404)
                     return
+                ctx.emit("config", {"preset": pid})
+                u = self._current_user()
+                if u and u.get("id"):
+                    ctx.auth.audit(u, "preset.delete", str(pid), ip=self._client_ip())
                 self._send_json({"deleted": pid})
+                return
+
+            if path.startswith("/api/caller-flags/"):
+                num = unquote(path.split("/")[3])
+                if not ctx.db.clear_caller_flag(num):
+                    self._send_json({"error": "Caller flag not found"}, 404)
+                    return
+                ctx.emit("status")
+                self._send_json({"deleted": num})
+                return
+
+            if path.startswith("/api/shift-notes/"):
+                nid = unquote(path.split("/")[3])
+                try:
+                    note = ctx.incidents.clear_shift_note(nid, actor.get("username", "") if (actor := self._require_auth()) else "")
+                    ctx.emit("status")
+                    self._send_json({"shift_note": note})
+                except IncidentError as e:
+                    self._send_json({"error": str(e), "code": e.code}, e.status)
+                return
+
+            if path.startswith("/api/users/"):
+                if not self._require_auth("admin"):
+                    return
+                uid = unquote(path.split("/")[3])
+                try:
+                    ctx.auth.delete_user(uid, actor=actor if False else self._current_user(), ip=self._client_ip())
+                    self._send_json({"deleted": uid})
+                except AuthError as e:
+                    self._send_auth_error(e)
                 return
 
             if path.startswith("/api/trunks/"):

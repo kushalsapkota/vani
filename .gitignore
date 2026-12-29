@@ -9,6 +9,11 @@ venv/
 .vani_local/
 backups/
 .env
+.env.*
+!.env.example
+
+# Generated phone configuration: contains SIP and SSH passwords
+tftp/*.cnf.xml
 
 # Electron / Node build artifacts
 desktop-app/node_modules/

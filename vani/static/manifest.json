@@ -1,26 +1,16 @@
 {
   "id": "/phone",
-  "name": "Vani Clean Phone",
+  "name": "Vani Phone",
   "short_name": "Vani Phone",
-  "description": "Nepal Police & Emergency Services SIP Softphone",
+  "description": "Emergency desk phone for the Vani exchange",
   "start_url": "/phone",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#070b14",
-  "theme_color": "#1d4ed8",
+  "launch_handler": { "client_mode": "focus-existing" },
+  "background_color": "#0f151b",
+  "theme_color": "#17202a",
   "icons": [
-    {
-      "src": "/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
-    }
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
   ]
 }

@@ -1,64 +1,83 @@
+# ── Greeting ────────────────────────────────────────────────────────────────
+# "Namaste, Nepal Prahari. Ke sahayog garau?" The natural voice needs an online service.
+# If that is unavailable, the offline espeak-ng voice is used, so the build still works.
+FROM ubuntu:24.04 AS greeting
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3-venv espeak-ng sox libsox-fmt-mp3 ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+    text='नमस्ते, नेपाल प्रहरी। के सहयोग गरौँ?'; \
+    mkdir -p /out; \
+    if python3 -m venv /opt/tts \
+       && timeout 180 /opt/tts/bin/pip install --no-cache-dir edge-tts \
+       && timeout 60 /opt/tts/bin/edge-tts --voice ne-NP-HemkalaNeural --text "$text" --write-media /tmp/greeting.mp3 \
+       && [ -s /tmp/greeting.mp3 ] \
+       && sox /tmp/greeting.mp3 -r 16000 -c 1 -b 16 /tmp/greeting.wav; then \
+      echo "Greeting: natural voice"; \
+    else \
+      echo "WARNING: the online voice is unavailable; the greeting uses the offline voice"; \
+      espeak-ng -v ne -s 140 -w /tmp/raw.wav "$text"; \
+      sox /tmp/raw.wav -r 16000 -c 1 -b 16 /tmp/greeting.wav; \
+    fi; \
+    sox /tmp/greeting.wav -t wav /out/vani-greeting.wav16; \
+    sox /tmp/greeting.wav -r 8000 -t wav /out/vani-greeting.wav; \
+    [ "$(stat -c %s /out/vani-greeting.wav)" -gt 8000 ]
+
+# ── Vani ────────────────────────────────────────────────────────────────────
 FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    TZ=Asia/Kathmandu
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    asterisk \
-    asterisk-core-sounds-en \
-    python3 \
-    python3-venv \
-    espeak-ng \
-    sox \
-    ca-certificates \
-    curl \
+      asterisk \
+      asterisk-core-sounds-en \
+      python3 \
+      python3-venv \
+      espeak-ng \
+      sox \
+      ca-certificates \
+      curl \
+      openssl \
+      procps \
+      tzdata \
+    && ln -sfn "/usr/share/zoneinfo/$TZ" /etc/localtime \
+    && echo "$TZ" > /etc/timezone \
     && rm -rf /var/lib/apt/lists/*
 
-# Install 100% local Speech-to-Text (faster-whisper CTranslate2 CPU/CUDA) + edge-tts for greeting generation
-RUN python3 -m venv /opt/vani-venv && \
-    /opt/vani-venv/bin/pip install --no-cache-dir --upgrade pip && \
-    /opt/vani-venv/bin/pip install --no-cache-dir faster-whisper nvidia-cublas-cu12 nvidia-cudnn-cu12 edge-tts
+# Local speech recognition. GPU_LIBS=0 leaves out the large NVIDIA libraries.
+# Pin a version for repeatable builds: --build-arg WHISPER_SPEC=faster-whisper==<version>
+ARG GPU_LIBS=1
+ARG WHISPER_SPEC=faster-whisper
+RUN python3 -m venv /opt/vani-venv \
+    && /opt/vani-venv/bin/pip install --no-cache-dir "$WHISPER_SPEC" \
+    && if [ "$GPU_LIBS" = 1 ]; then \
+         /opt/vani-venv/bin/pip install --no-cache-dir nvidia-cublas-cu12 nvidia-cudnn-cu12; \
+       fi
 
-# Generate natural Nepali neural voice greeting ("Namaste, Nepal Prahari. Ke sahayog garau?")
-RUN mkdir -p /var/lib/asterisk/sounds/custom && \
-    /opt/vani-venv/bin/edge-tts --voice ne-NP-HemkalaNeural --text "नमस्ते, नेपाल प्रहरी। के सहयोग गरौँ?" --write-media /tmp/greeting.mp3 && \
-    /opt/vani-venv/bin/python -c "\
-import av, wave, numpy as np; \
-c = av.open('/tmp/greeting.mp3'); \
-resampler = av.AudioResampler(format='s16', layout='mono', rate=16000); \
-frames = [resampler.resample(f)[0].to_ndarray().flatten() for f in c.decode(audio=0)]; \
-pcm16 = np.concatenate(frames).astype(np.int16); \
-w16 = wave.open('/var/lib/asterisk/sounds/custom/vani-greeting.wav16', 'wb'); \
-w16.setnchannels(1); w16.setsampwidth(2); w16.setframerate(16000); w16.writeframes(pcm16.tobytes()); w16.close(); \
-pcm8 = pcm16[::2]; \
-w8 = wave.open('/var/lib/asterisk/sounds/custom/vani-greeting.wav', 'wb'); \
-w8.setnchannels(1); w8.setsampwidth(2); w8.setframerate(8000); w8.writeframes(pcm8.tobytes()); w8.close()" && \
-    rm -f /tmp/greeting.mp3
+COPY --from=greeting /out/ /var/lib/asterisk/sounds/custom/
 
 WORKDIR /app
-COPY vani/ /app/vani/
-COPY Vani-Clean-Phone-Windows.bat /app/Vani-Clean-Phone-Windows.bat
-COPY install_desktop_app.sh /app/install_desktop_app.sh
-COPY asterisk/rtp.conf /etc/asterisk/rtp.conf
-COPY asterisk/modules.conf /etc/asterisk/modules.conf
-COPY asterisk/logger.conf /etc/asterisk/logger.conf
-COPY asterisk/manager.conf /etc/asterisk/manager.conf
-COPY asterisk/http.conf /etc/asterisk/http.conf
-COPY asterisk/confbridge.conf /etc/asterisk/confbridge.conf
+COPY asterisk/ /etc/asterisk/
+COPY Vani-Clean-Phone-Windows.bat install_desktop_app.sh /app/
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY vani/ /app/vani/
 
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh && \
-    mkdir -p /data/recordings /data/models /etc/asterisk/keys && \
-    openssl req -x509 -nodes -newkey rsa:2048 -days 3650 \
-      -keyout /etc/asterisk/keys/vani.key -out /etc/asterisk/keys/vani.crt \
-      -subj "/CN=vani-pbx" && \
-    chown -R asterisk:asterisk /etc/asterisk /var/lib/asterisk /var/log/asterisk /var/spool/asterisk /data
+# No certificate, password or key is created here: everyone with the image would have it.
+# docker-entrypoint.sh creates them in /data at the first start of each installation.
+RUN chmod 755 /usr/local/bin/docker-entrypoint.sh \
+    && mkdir -p /data /etc/asterisk/keys \
+    && chown -R asterisk:asterisk /etc/asterisk /var/lib/asterisk /var/log/asterisk /var/spool/asterisk /data
 
 VOLUME ["/data"]
+# SIP, dashboard (HTTP, HTTPS), browser phones (WS, WSS). RTP media: see asterisk/rtp.conf
 EXPOSE 5060/udp 5060/tcp 8080/tcp 8443/tcp 8088/tcp 8089/tcp
 
-HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
-  CMD curl -fsS http://127.0.0.1:${VANI_HTTP_PORT:-8080}/health || exit 1
+HEALTHCHECK --interval=15s --timeout=10s --start-period=60s --retries=3 \
+  CMD ["/usr/local/bin/docker-entrypoint.sh", "healthcheck"]
 
+STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

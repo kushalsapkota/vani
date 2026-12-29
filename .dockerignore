@@ -1,0 +1,11 @@
+# Only what the Dockerfile copies is sent to the build. Everything else, including .env,
+# databases, backups and phone files with passwords, stays out.
+*
+!vani/
+!asterisk/
+!docker-entrypoint.sh
+!install_desktop_app.sh
+!Vani-Clean-Phone-Windows.bat
+**/__pycache__
+**/*.py[cod]
+**/.DS_Store

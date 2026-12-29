@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'" />
+  <title>Vani Clean Phone</title>
+  <link rel="stylesheet" href="local.css" />
+</head>
+<body>
+  <main>
+    <h1 id="title" role="alert">This phone is not connected</h1>
+    <p><strong>Calls will not ring on this computer</strong> until the connection returns. Use another phone in the meantime.</p>
+    <div class="panel">
+      <p id="error" class="bad"></p>
+      <dl><dt>Server</dt><dd id="server"></dd></dl>
+      <p id="next" class="muted"></p>
+    </div>
+    <div class="row">
+      <button id="retry" class="primary" type="button">Try now</button>
+      <button id="setup" type="button">Server settings</button>
+    </div>
+  </main>
+  <script src="offline.js"></script>
+</body>
+</html>

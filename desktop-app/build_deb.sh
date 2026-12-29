@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
+# Builds the small browser launcher package. The full desktop app, which pins the
+# server certificate, is built with "npm run build:linux".
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PKG_DIR="$(mktemp -d)"
-OUT_DEB="$ROOT_DIR/dist/vani-clean-phone_1.0.0_amd64.deb"
+trap 'rm -rf -- "$PKG_DIR"' EXIT
+VERSION="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$ROOT_DIR/package.json")"
+[ -n "$VERSION" ] || { echo "Could not read the version from package.json" >&2; exit 1; }
+OUT_DEB="$ROOT_DIR/dist/vani-clean-phone-launcher_${VERSION}_all.deb"
 
 mkdir -p "$ROOT_DIR/dist"
 mkdir -p "$PKG_DIR/DEBIAN"
@@ -12,46 +17,52 @@ mkdir -p "$PKG_DIR/usr/bin"
 mkdir -p "$PKG_DIR/usr/share/applications"
 mkdir -p "$PKG_DIR/usr/share/icons/hicolor/512x512/apps"
 
-cat > "$PKG_DIR/DEBIAN/control" <<'EOF'
-Package: vani-clean-phone
-Version: 1.0.0
+cat > "$PKG_DIR/DEBIAN/control" <<EOF
+Package: vani-clean-phone-launcher
+Version: $VERSION
 Section: net
 Priority: optional
-Architecture: amd64
+Architecture: all
+Conflicts: vani-clean-phone
+Replaces: vani-clean-phone
 Maintainer: Vani Emergency PBX
-Description: Vani Clean Phone - 24/7 Nepal Police & Emergency SIP Softphone
- Standalone desktop launcher for Vani Clean Phone with system integration.
+Description: Vani Clean Phone browser launcher
+ Opens the Vani phone page in a Chrome, Chromium or Edge window.
 EOF
 
 cat > "$PKG_DIR/usr/bin/vani-clean-phone" <<'EOF'
 #!/usr/bin/env bash
-CFG_DIR="${HOME}/.config/vani-clean-phone"
-CFG_FILE="${CFG_DIR}/server_ip"
+CFG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/vani-clean-phone"
+CFG_FILE="$CFG_DIR/server_ip"
 mkdir -p "$CFG_DIR"
 
+valid_server() {
+  [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]
+}
+
 if [ -n "${1:-}" ]; then
-  echo "$1" > "$CFG_FILE"
-fi
-
-if [ ! -f "$CFG_FILE" ]; then
-  if command -v zenity >/dev/null 2>&1; then
-    IP="$(zenity --entry --title="Vani Clean Phone" --text="Enter Vani Server IP (or localhost):" --entry-text="localhost" || true)"
-    [ -n "$IP" ] && echo "$IP" > "$CFG_FILE"
-  else
-    echo "localhost" > "$CFG_FILE"
-  fi
-fi
-
-SERVER_IP="$(cat "$CFG_FILE" 2>/dev/null || echo localhost)"
-if [ "$SERVER_IP" = "localhost" ] || [ "$SERVER_IP" = "127.0.0.1" ]; then
-  URL="http://${SERVER_IP}:8080/phone"
+  SERVER="$1"
 else
-  URL="https://${SERVER_IP}:8443/phone"
+  SERVER="$(head -n 1 "$CFG_FILE" 2>/dev/null || true)"
+fi
+while ! valid_server "$SERVER"; do
+  if ! command -v zenity >/dev/null 2>&1; then
+    echo "Usage: vani-clean-phone SERVER   (an IP address or name, for example 192.168.1.10)" >&2
+    exit 1
+  fi
+  SERVER="$(zenity --entry --title="Vani Clean Phone" --text="Vani server IP address or name:" --entry-text="localhost")" || exit 0
+done
+printf '%s\n' "$SERVER" > "$CFG_FILE"
+
+if [ "$SERVER" = "localhost" ] || [ "$SERVER" = "127.0.0.1" ]; then
+  URL="http://${SERVER}:8080/phone"
+else
+  URL="https://${SERVER}:8443/phone"
 fi
 
 for b in google-chrome chromium chromium-browser brave-browser microsoft-edge; do
   if command -v "$b" >/dev/null 2>&1; then
-    exec "$b" --app="$URL" --class=VaniCleanPhone --ignore-certificate-errors
+    exec "$b" --app="$URL" --class=VaniCleanPhone
   fi
 done
 
@@ -66,7 +77,7 @@ cat > "$PKG_DIR/usr/share/applications/vani-clean-phone.desktop" <<'EOF'
 Version=1.0
 Type=Application
 Name=Vani Clean Phone
-Comment=Nepal Police & Emergency Services Softphone
+Comment=Vani emergency softphone
 Exec=/usr/bin/vani-clean-phone
 Icon=vani-clean-phone
 Terminal=false
@@ -74,6 +85,5 @@ Categories=Network;Telephony;
 StartupWMClass=VaniCleanPhone
 EOF
 
-dpkg-deb --build "$PKG_DIR" "$OUT_DEB"
-rm -rf "$PKG_DIR"
+dpkg-deb --root-owner-group --build "$PKG_DIR" "$OUT_DEB"
 echo "Built $OUT_DEB"

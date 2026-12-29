@@ -1,0 +1,12 @@
+<DIALTEMPLATE>
+  <TEMPLATE MATCH="100" Timeout="0" User="Phone"/>
+  <TEMPLATE MATCH="101" Timeout="0" User="Phone"/>
+  <TEMPLATE MATCH="102" Timeout="0" User="Phone"/>
+  <TEMPLATE MATCH="103" Timeout="0" User="Phone"/>
+  <TEMPLATE MATCH="10.." Timeout="0" User="Phone"/>
+  <TEMPLATE MATCH="1..." Timeout="0" User="Phone"/>
+  <TEMPLATE MATCH="...." Timeout="0" User="Phone"/>
+  <TEMPLATE MATCH="9.........." Timeout="0" User="Phone"/>
+  <TEMPLATE MATCH="9........." Timeout="0" User="Phone"/>
+  <TEMPLATE MATCH="......." Timeout="0" User="Phone"/>
+</DIALTEMPLATE>

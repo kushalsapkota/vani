@@ -1,374 +1,293 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Vani 100 — Nepal Police Emergency Dispatch</title>
-  <link rel="stylesheet" href="/styles.css" />
-  <link rel="stylesheet" href="/motion.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vani dispatch</title>
+  <link rel="icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/ui.css">
+  <link rel="stylesheet" href="/motion.css">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/ui.js"></script>
 </head>
-<body>
-  <div class="app-shell">
-    <!-- Sidebar -->
-    <aside class="sidebar">
-      <div class="brand">
-        <div class="brand-shield">100</div>
-        <div>
-          <div class="brand-title">VANI</div>
-          <div class="brand-sub">Nepal Police Dispatch</div>
-        </div>
+<body class="c-body">
+  <a class="v-skip" href="#main" data-l>Skip to main content</a>
+  <div class="c-shell">
+    <aside class="c-rail" id="rail">
+      <div class="c-brand">
+        <div class="c-brand__mark v-mono" aria-hidden="true">100</div>
+        <div><strong>Vani</strong><span data-l>Emergency dispatch</span></div>
       </div>
-
-      <nav class="nav" aria-label="Dispatch sections">
-        <button class="nav-item active" data-tab="triage">
-          <span class="nav-dot"></span> AI Triage Queue
-          <span id="nav-triage-count" class="nav-badge">0</span>
-        </button>
-        <button class="nav-item" data-tab="desks">
-          <span class="nav-dot"></span> Operator Desks
-        </button>
-        <button class="nav-item" data-tab="hunt">
-          <span class="nav-dot"></span> Hunt Groups
-        </button>
-        <button class="nav-item" data-tab="logs">
-          <span class="nav-dot"></span> Call Logs &amp; Test
-        </button>
-        <button class="nav-item" data-tab="recordings">
-          <span class="nav-dot"></span> Recordings
-        </button>
-        <button class="nav-item" data-tab="reports">
-          <span class="nav-dot"></span> Reports &amp; Analytics
-          <span id="nav-repeat-count" class="nav-badge nav-badge-warn">0</span>
-        </button>
-        <button class="nav-item" data-tab="config">
-          <span class="nav-dot"></span> SIP Trunks &amp; PBX
-        </button>
+      <nav class="c-nav" id="nav" aria-label="Sections" data-l-label="Sections">
+        <div class="c-nav__group" data-l>Dispatch</div>
+        <a class="c-nav__item" href="#console" data-view="console"><span data-l>Operator console</span><span class="c-nav__count" id="nav-count" hidden></span></a>
+        <a class="c-nav__item" href="#desks" data-view="desks"><span data-l>Desks</span></a>
+        <a class="c-nav__item" href="#hunt" data-view="hunt"><span data-l>Hunt groups</span></a>
+        <div class="c-nav__group" data-l>Records</div>
+        <a class="c-nav__item" href="#logs" data-view="logs"><span data-l>Call log</span></a>
+        <a class="c-nav__item" href="#recordings" data-view="recordings"><span data-l>Recordings</span></a>
+        <a class="c-nav__item" href="#reports" data-view="reports" data-role="supervisor"><span data-l>Reports &amp; analytics</span></a>
+        <div class="c-nav__group" data-role="supervisor" data-l>System</div>
+        <a class="c-nav__item" href="#system" data-view="system" data-role="admin"><span data-l>Phone system</span></a>
+        <a class="c-nav__item" href="#test" data-view="test" data-role="supervisor"><span data-l>Test calls</span></a>
+        <a class="c-nav__item" href="#users" data-view="users" data-role="admin"><span data-l>Users</span></a>
+        <a class="c-nav__item" href="#audit" data-view="audit" data-role="admin"><span data-l>Audit log</span></a>
+        <a class="c-nav__item" href="#backup" data-view="backup" data-role="admin"><span data-l>Backup and health</span></a>
       </nav>
-
-      <div class="sidebar-footer">
-        <a href="/phone" target="_blank" class="btn btn-primary btn-full btn-link">Open Vani Clean Phone</a>
-        <div class="sidebar-links-row">
-          <a href="/app" target="_blank" class="btn btn-ghost btn-full btn-link">Desktop App</a>
-          <a href="/wallboard" target="_blank" class="btn btn-ghost btn-full btn-link">TV Mode</a>
-        </div>
-        <div class="sys-card">
-          <div class="sys-row"><span>PBX Engine</span><strong id="engine-pill">Checking...</strong></div>
-          <div class="sys-row"><span>SIP Port</span><strong id="sip-pill">:5060</strong></div>
-          <div class="sys-row"><span>AI STT</span><strong id="ai-pill">Local</strong></div>
-          <div class="sys-row"><span>Device</span><strong id="gpu-pill">--</strong></div>
-        </div>
-        <button id="btn-reload-ast" class="btn btn-ghost btn-full">Reload PBX Config</button>
+      <div class="c-rail__links">
+        <a href="/phone" target="vani-phone-page" rel="opener" data-l>Open phone</a>
+        <a href="/wallboard" target="_blank" rel="noopener" data-l>Wallboard</a>
+        <a href="/app" target="_blank" rel="noopener" data-l>Desktop app</a>
       </div>
     </aside>
-
-    <!-- Main Content -->
-    <div class="main-wrap">
-      <header class="topbar">
-        <div>
-          <h1 id="page-title">AI Voice Triage Queue</h1>
-          <p class="topbar-sub">Real-time Nepali speech transcription &amp; urgency prioritization</p>
-        </div>
-        <div class="topbar-actions">
-          <label class="ai-switch" title="Turn AI Speech Recognition & Greeting ON or OFF">
-            <input id="toggle-ai-triage" type="checkbox" checked />
-            <span class="switch-track"><span class="switch-thumb"></span></span>
-            <span id="toggle-ai-label" class="switch-label">AI Speech: ON</span>
-          </label>
-          <span class="live-indicator"><span class="pulse"></span> Live Sync</span>
-          <button id="btn-refresh" class="btn btn-ghost btn-sm">Refresh</button>
-        </div>
+    <div class="c-main">
+      <header class="c-top">
+        <button type="button" class="v-btn v-btn--ghost v-btn--icon c-menu" id="btn-menu" aria-expanded="false" aria-controls="rail" aria-label="Menu" data-l-label="Menu"></button>
+        <h1 id="view-title" tabindex="-1">Operator console</h1>
+        <span class="v-spacer"></span>
+        <span id="conn"></span>
+        <time class="c-clock v-mono" id="clock" title="Nepal time" data-l-title="Nepal time"></time>
+        <span id="prefs" class="v-row"></span>
+        <button type="button" class="v-btn v-btn--ghost v-btn--sm" id="btn-sound"></button>
+        <button type="button" class="v-btn v-btn--ghost v-btn--sm" id="btn-help" aria-keyshortcuts="?" data-l>Shortcuts</button>
+        <span class="c-me" id="me"></span>
+        <button type="button" class="v-btn v-btn--ghost v-btn--sm" id="btn-logout" data-l>Sign out</button>
       </header>
+      <div id="sys-banner" aria-live="assertive"></div>
+      <main id="main" tabindex="-1">
+      <section class="c-view" id="view-console" data-title="Operator console" >
+        <div class="c-console" id="console-grid">
+          <section class="c-col c-col--live" aria-labelledby="h-live">
+            <div class="c-pane">
+              <div class="c-pane__head"><h2 id="h-live"><span class="live-dot" aria-hidden="true"></span> <span data-l>Live calls</span></h2><span class="v-muted v-mono" id="live-count"></span></div>
+              <div id="spy-bar"></div>
+              <div id="live-list" class="c-live"></div>
+            </div>
+            <div class="c-pane c-pane--desks">
+              <div class="c-pane__head"><h2 data-l>Desks</h2><span class="v-muted" id="desk-summary"></span></div>
+              <div id="desk-list" class="c-desks"></div>
+            </div>
+            <div class="c-pane" id="handover-pane">
+              <div class="c-pane__head"><h2 data-l>Shift handover</h2><button type="button" class="v-btn v-btn--sm" id="btn-add-shift" data-l>Post note</button></div>
+              <div id="shift-list" class="c-desks"></div>
+            </div>
+          </section>
 
-      <!-- KPI Strip -->
-      <section class="kpi-grid">
-        <div class="kpi-card">
-          <div class="kpi-label">Calls Received</div>
-          <div id="kpi-total-calls" class="kpi-val">0</div>
-          <div id="kpi-calls-sub" class="kpi-sub">0 answered &bull; 0 missed</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Waiting Triage</div>
-          <div id="kpi-waiting" class="kpi-val">0</div>
-        </div>
-        <div class="kpi-card kpi-critical">
-          <div class="kpi-label">Critical Alerts</div>
-          <div id="kpi-critical" class="kpi-val">0</div>
-        </div>
-        <div class="kpi-card kpi-ok">
-          <div class="kpi-label">Available Desks</div>
-          <div id="kpi-idle" class="kpi-val">0 / 0</div>
-        </div>
-        <div class="kpi-card kpi-busy">
-          <div class="kpi-label">Active Calls</div>
-          <div id="kpi-busy" class="kpi-val">0</div>
+          <section class="c-col c-col--queue" aria-labelledby="h-queue">
+            <div class="c-pane c-pane--fill">
+              <div class="c-pane__head">
+                <h2 id="h-queue" data-l>Work queue</h2>
+                <button type="button" class="v-btn v-btn--primary v-btn--sm" id="btn-new-incident" aria-keyshortcuts="n"><span data-l>New incident</span></button>
+              </div>
+              <div class="c-totals" id="queue-totals"></div>
+              <div class="c-filters">
+                <div class="c-seg" role="group" id="queue-kinds" aria-label="Show" data-l-label="Show"></div>
+                <select class="v-select" id="queue-priority" aria-label="Priority" data-l-label="Priority">
+                  <option value="" data-l>Any priority</option>
+                  <option value="CRITICAL" data-l>Critical</option>
+                  <option value="HIGH" data-l>High</option>
+                  <option value="MEDIUM" data-l>Medium</option>
+                  <option value="LOW" data-l>Low</option>
+                </select>
+                <input class="v-input" type="search" id="queue-search" autocomplete="off" aria-keyshortcuts="/" placeholder="Number, place or words" data-l-placeholder="Number, place or words" aria-label="Search the queue" data-l-label="Search the queue">
+              </div>
+              <div id="queue-notice"></div>
+              <ul id="queue-list" class="c-queue" aria-labelledby="h-queue"></ul>
+            </div>
+          </section>
+
+          <section class="c-col c-col--detail" id="detail" aria-label="Details" data-l-label="Details" tabindex="-1"></section>
         </div>
       </section>
-
-      <!-- TAB 1: AI Triage Queue -->
-      <section id="tab-triage" class="tab-panel active">
-        <div class="panel">
-          <div class="panel-head">
-            <div>
-              <h2>Incoming Emergency Triage</h2>
-              <p class="muted">Greeting: &ldquo;नमस्ते, नेपाल प्रहरी। के सहयोग गरौँ?&rdquo; + beep &rarr; Local GPU Nepali Transcription</p>
+      <section class="c-view" id="view-desks" data-title="Desks" hidden>
+        <div class="v-stack">
+          <p class="v-muted c-lead" data-l>Every phone that can answer emergency calls. Status comes from the phone system.</p>
+          <div class="v-card v-table-wrap" tabindex="0" aria-label="Desks" data-l-label="Desks"><table class="v-table v-table--rows">
+            <thead><tr><th data-l>Extension</th><th data-l>Name</th><th data-l>Device</th><th data-l>Status</th><th data-l>Actions</th></tr></thead>
+            <tbody id="desks-body"></tbody></table></div>
+          <form class="v-card c-form" id="form-desk" data-role="admin" novalidate>
+            <div class="v-card__head"><h2 class="v-card__title" data-l>Add a desk phone</h2></div>
+            <div class="v-card__body c-formrow">
+              <div class="v-field"><label class="v-label" for="nd-ext" data-l>Extension</label><input class="v-input" id="nd-ext" name="ext" inputmode="numeric" autocomplete="off" placeholder="1005"></div>
+              <div class="v-field c-grow"><label class="v-label" for="nd-name" data-l>Name</label><input class="v-input" id="nd-name" name="name" autocomplete="off" placeholder="Desk 5"></div>
+              <div class="v-field"><label class="v-label" for="nd-type" data-l>Device</label><select class="v-select" id="nd-type" name="device_type"><option>IP Phone (SIP)</option><option>Softphone</option><option>Web phone</option></select></div>
+              <button class="v-btn v-btn--primary" data-l>Add desk</button>
             </div>
-          </div>
-
-          <div class="triage-input-bar">
-            <input id="triage-caller" type="text" value="9841223344" placeholder="Caller" class="input-sm" />
-            <input id="triage-text" type="text" placeholder="Test Nepali or English statement (e.g. यहाँ आगो लागेको छ, दमकल पठाइदिनुहोस्)" class="input-grow" />
-            <label class="file-btn">
-              <span>Upload .wav</span>
-              <input id="triage-wav" type="file" accept=".wav,.wav16,audio/wav" hidden />
-            </label>
-            <button id="btn-triage-submit" class="btn btn-primary">Analyze &amp; Queue</button>
-          </div>
-
-          <div id="triage-list" class="triage-grid"></div>
-        </div>
-      </section>
-
-      <!-- TAB 2: Operator Desks -->
-      <section id="tab-desks" class="tab-panel">
-        <div class="panel">
-          <div class="panel-head">
-            <div>
-              <h2>Operator IP Phones &amp; Extensions</h2>
-              <p class="muted">Register Linphone or hardware IP phones using these credentials on port 5060</p>
-            </div>
-          </div>
-          <div id="extensions-list" class="desk-grid"></div>
-
-          <form id="form-add-ext" class="inline-bar">
-            <input id="new-ext" type="text" placeholder="Extension (e.g. 1005)" required />
-            <input id="new-ext-name" type="text" placeholder="Desk Name (e.g. Desk 5 - Control)" required />
-            <input id="new-ext-pass" type="text" placeholder="SIP Password" value="vani1005" required />
-            <button type="submit" class="btn btn-primary">Add IP Phone</button>
+            <p class="v-hint c-formnote" data-l>A strong password is created for the phone and shown once.</p>
           </form>
         </div>
       </section>
-
-      <!-- TAB 3: Hunt Groups -->
-      <section id="tab-hunt" class="tab-panel">
-        <div class="panel">
-          <div class="panel-head">
-            <div>
-              <h2>Sequential Hunt-Group Routing</h2>
-              <p class="muted">If Phone 1 is busy or talking, calls automatically roll over to Phone 2, then Phone 3</p>
-            </div>
+      <section class="c-view" id="view-hunt" data-title="Hunt groups" hidden>
+        <div class="v-stack">
+          <p class="v-muted c-lead" data-l>When someone dials the line, desks ring one after another in this order. A busy desk is skipped.</p>
+          <div class="v-toolbar">
+            <div class="v-field"><label class="v-label" for="hunt-select" data-l>Line</label><select class="v-select" id="hunt-select"></select></div>
+            <button type="button" class="v-btn" id="btn-new-hunt" data-role="admin" data-l>Add a line</button>
           </div>
-          <div class="hunt-toolbar">
-            <label>Emergency Line <select id="hunt-select"></select></label>
-            <label>Ring Timeout (sec) <input id="hunt-timeout" type="number" min="3" max="60" value="12" style="width:80px" /></label>
-            <button id="btn-save-hunt" class="btn btn-primary">Save Order &amp; Reload PBX</button>
-          </div>
-          <ul id="hunt-members" class="hunt-chain"></ul>
+          <div id="hunt-editor"></div>
         </div>
       </section>
-
-      <!-- TAB 4: Call Logs & Simulator -->
-      <section id="tab-logs" class="tab-panel">
-        <div class="panel" style="margin-bottom: 16px;">
-          <div class="panel-head">
-            <div>
-              <h2>Call Routing Simulator</h2>
-              <p class="muted">Simulate sequential failover across desks without placing a SIP call</p>
-            </div>
-          </div>
-          <div class="inline-bar" style="border-top:none; padding-top:0; margin-top:0;">
-            <input id="sim-caller" type="text" value="9841000100" placeholder="Caller Number" />
-            <select id="sim-dialed">
-              <option value="100">100 — Nepal Police Control</option>
-              <option value="101">101 — Fire Brigade</option>
-              <option value="102">102 — Ambulance Service</option>
-              <option value="103">103 — Traffic Police</option>
-            </select>
-            <label class="chk"><input id="sim-auto-answer" type="checkbox" checked /> Auto-answer</label>
-            <button id="btn-sim-call" class="btn btn-danger">Simulate Incoming Call</button>
-          </div>
-          <div id="sim-result" class="sim-banner hidden"></div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-head">
-            <h2>Recent Call Detail Records</h2>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>Caller</th>
-                  <th>Dialed</th>
-                  <th>Answered By</th>
-                  <th>Status</th>
-                  <th>Failover Trace</th>
-                </tr>
-              </thead>
-              <tbody id="logs-body"></tbody>
-            </table>
-          </div>
+      <section class="c-view" id="view-logs" data-title="Call log" hidden>
+        <div class="v-stack">
+          <form class="c-formrow" id="form-logs">
+            <div class="v-field c-grow"><label class="v-label" for="lg-q" data-l>Number or desk</label><input class="v-input" type="search" id="lg-q" name="q" autocomplete="off"></div>
+            <div class="v-field"><label class="v-label" for="lg-status" data-l>Result</label><select class="v-select" id="lg-status" name="status"><option value="" data-l>Any result</option><option value="ANSWERED" data-l>Answered</option><option value="MISSED" data-l>Missed</option></select></div>
+            <div class="v-field"><label class="v-label" for="lg-from" data-l>From</label><input class="v-input" type="date" id="lg-from" name="from"></div>
+            <div class="v-field"><label class="v-label" for="lg-to" data-l>To</label><input class="v-input" type="date" id="lg-to" name="to"></div>
+            <button class="v-btn v-btn--primary" data-l>Search</button>
+            <button type="reset" class="v-btn v-btn--ghost" data-l>Clear</button>
+            <a class="v-btn" id="logs-csv" href="/api/logs.csv" download data-l>Download CSV</a>
+            <a class="v-btn" id="logs-zip" href="/api/logs/recordings.zip" download data-l>Download recordings</a>
+          </form>
+          <div class="v-grid c-kpi-grid" id="logs-summary"></div>
+          <div class="v-card v-table-wrap" tabindex="0" aria-label="Call log" data-l-label="Call log"><table class="v-table v-table--rows">
+            <thead><tr><th data-l>Time</th><th data-l>Caller</th><th data-l>Line</th><th data-l>Result</th><th data-l>Answered by</th><th class="v-num" data-l>Length</th><th data-l>Desks tried</th><th data-l>Actions</th></tr></thead>
+            <tbody id="logs-body"></tbody></table></div>
+          <div class="c-more" id="logs-more"></div>
         </div>
       </section>
-
-      <!-- TAB 5: Call Recordings File Manager -->
-      <section id="tab-recordings" class="tab-panel">
-        <div class="panel">
-          <div class="panel-head">
-            <div>
-              <h2>Recordings File Manager</h2>
-              <p class="muted">Browse call recordings organized by Weekly &rarr; Daily folders</p>
-            </div>
-            <div class="rec-controls">
-              <select id="rec-mode" class="desk-select" aria-label="Folder grouping mode">
-                <option value="weekly">Weekly &rarr; Daily</option>
-                <option value="daily">Daily Folders</option>
-              </select>
-              <input id="rec-search" type="text" placeholder="Search caller or file..." class="rec-search-input" aria-label="Search recordings" />
-              <button id="btn-rec-organize" class="btn btn-primary btn-sm">Organize Scattered</button>
-              <button id="btn-rec-refresh" class="btn btn-ghost btn-sm">Refresh</button>
-            </div>
+      <section class="c-view" id="view-recordings" data-title="Recordings" hidden>
+        <div class="v-stack">
+          <div class="v-toolbar">
+            <div class="v-field"><label class="v-label" for="rec-mode" data-l>Folders</label><select class="v-select" id="rec-mode"><option value="weekly" data-l>By week, then day</option><option value="daily" data-l>By day</option></select></div>
+            <div class="v-field c-grow"><label class="v-label" for="rec-search" data-l>Search</label><input class="v-input" type="search" id="rec-search" autocomplete="off" placeholder="Caller number or file name" data-l-placeholder="Caller number or file name"></div>
+            <button type="button" class="v-btn" id="btn-rec-organize" data-role="supervisor" data-l>Tidy into folders</button>
+            <button type="button" class="v-btn v-btn--ghost" id="btn-rec-refresh" data-l>Refresh</button>
           </div>
-
-          <div class="fm-toolbar">
-            <button id="btn-rec-back" class="btn btn-ghost btn-sm" disabled>&larr; Back</button>
-            <div id="rec-breadcrumbs" class="fm-breadcrumbs"></div>
-          </div>
-
-          <div id="rec-folders" class="fm-folder-grid"></div>
-
-          <div id="rec-files-wrap" class="table-wrap hidden">
-            <table>
-              <thead>
-                <tr>
-                  <th>File (Number &amp; Timestamp)</th>
-                  <th>Duration</th>
-                  <th>Size</th>
-                  <th>Listen</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody id="rec-body"></tbody>
-            </table>
-          </div>
-          <div id="rec-empty" class="muted hidden" style="padding:14px 0;">This folder is empty.</div>
+          <nav id="rec-crumbs" class="c-crumbs" aria-label="Folder" data-l-label="Folder"></nav>
+          <div id="rec-folders" class="c-folders"></div>
+          <div id="rec-files"></div>
         </div>
       </section>
-
-      <!-- TAB 6: Reports & Analytics -->
-      <section id="tab-reports" class="tab-panel">
-        <div class="panel" style="margin-bottom: 16px;">
-          <div class="panel-head">
-            <div>
-              <h2>Dispatch Reports &amp; Repeated Callers</h2>
-              <p class="muted">Track call volume, repeat emergency callers, and category distribution</p>
+      <section class="c-view" id="view-reports" data-title="Reports & analytics" hidden>
+        <div class="v-stack">
+          <form class="c-formrow c-analytics-bar" id="form-reports">
+            <div class="c-seg" role="group" id="rp-presets" aria-label="Time frame" data-l-label="Time frame">
+              <button type="button" class="c-seg__btn" data-preset="today" data-l>Today</button>
+              <button type="button" class="c-seg__btn" data-preset="7d" data-l>7 days</button>
+              <button type="button" class="c-seg__btn" data-preset="30d" data-l>30 days</button>
+              <button type="button" class="c-seg__btn" data-preset="90d" data-l>90 days</button>
+              <button type="button" class="c-seg__btn" data-preset="all" aria-pressed="true" data-l>All time</button>
             </div>
-            <button id="btn-export-csv" class="btn btn-primary btn-sm">Export CSV Report</button>
-          </div>
-          <div class="kpi-grid" style="margin-bottom: 0;">
-            <div class="kpi-card">
-              <div class="kpi-label">Total Calls</div>
-              <div id="rep-total" class="kpi-val">0</div>
-            </div>
-            <div class="kpi-card kpi-ok">
-              <div class="kpi-label">Unique Callers</div>
-              <div id="rep-unique" class="kpi-val">0</div>
-            </div>
-            <div class="kpi-card kpi-busy">
-              <div class="kpi-label">Repeated Callers</div>
-              <div id="rep-repeat" class="kpi-val">0</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Resolved Triage</div>
-              <div id="rep-resolved" class="kpi-val">0</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="grid-2">
-          <div class="panel">
-            <div class="panel-head">
-              <div>
-                <h2>Repeated Callers</h2>
-                <p class="muted">Callers who dialed multiple times (flagged for priority follow-up)</p>
-              </div>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Caller Number</th>
-                    <th>Calls</th>
-                    <th>Last Line</th>
-                    <th>Last Call</th>
-                  </tr>
-                </thead>
-                <tbody id="repeat-body"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="panel">
-            <div class="panel-head">
-              <div>
-                <h2>Calls by Service &amp; Category</h2>
-                <p class="muted">Breakdown across emergency numbers and AI triage categories</p>
-              </div>
-            </div>
-            <div id="breakdown-bars" class="breakdown-list"></div>
-          </div>
+            <div class="v-field"><label class="v-label" for="rp-from" data-l>From</label><input class="v-input" type="date" id="rp-from" name="from"></div>
+            <div class="v-field"><label class="v-label" for="rp-to" data-l>To</label><input class="v-input" type="date" id="rp-to" name="to"></div>
+            <button class="v-btn v-btn--primary" data-l>Show</button>
+            <a class="v-btn" id="reports-csv" href="/api/reports.csv" download data-l>Download CSV</a>
+          </form>
+          <p class="v-muted" id="reports-scope"></p>
+          <div id="reports-body"></div>
         </div>
       </section>
-
-      <!-- TAB 6: SIP Trunks & Asterisk Config -->
-      <section id="tab-config" class="tab-panel">
-        <div class="panel" style="margin-bottom: 16px;">
-          <div class="panel-head">
-            <div>
-              <h2>1-Click Grandstream GXW4104 (4-Port Analog FXO) Setup</h2>
-              <p class="muted">Connect analog PSTN landlines alongside digital IP phones &amp; SIP trunks</p>
-            </div>
+      <section class="c-view" id="view-system" data-title="Phone system" hidden>
+        <div class="v-stack">
+          <div class="c-two">
+            <section class="v-card"><div class="v-card__head"><h2 class="v-card__title" data-l>Phone system</h2></div><div class="v-card__body v-stack">
+              <dl class="v-kv" id="sys-facts"></dl>
+              <label class="v-check"><input type="checkbox" id="sys-ai"> <span data-l>When every desk is busy, take a spoken message and rank it by urgency</span></label>
+              <div class="v-row"><button type="button" class="v-btn" id="btn-reload" data-l>Apply settings to the phone system again</button></div>
+            </div></section>
+            <section class="v-card"><div class="v-card__head"><h2 class="v-card__title" data-l>Analog lines (Grandstream GXW4104)</h2></div><div class="v-card__body v-stack">
+              <form class="c-formrow" id="form-gxw" novalidate><div class="v-field c-grow"><label class="v-label" for="gxw-ip" data-l>Gateway IP address</label><input class="v-input" id="gxw-ip" name="host" autocomplete="off" placeholder="192.168.1.50"></div><button class="v-btn v-btn--primary" data-l>Connect gateway</button></form>
+              <p data-l>Then set these in the gateway's own web page:</p>
+              <dl class="v-kv"><dt>Profile 1, SIP Server</dt><dd id="gxw-server" class="v-mono"></dd><dt>SIP Registration</dt><dd class="v-mono">No</dd><dt>Outgoing Call without Registration</dt><dd class="v-mono">Yes</dd><dt>Unconditional Call Forward to VoIP</dt><dd class="v-mono">100</dd><dt>Current Disconnect</dt><dd class="v-mono">Yes</dd></dl>
+            </div></section>
           </div>
-          <div class="inline-bar" style="border-top:none; padding-top:0; margin-top:0; margin-bottom:12px;">
-            <input id="gxw-ip" type="text" placeholder="GXW4104 IP Address (e.g. 192.168.1.50)" />
-            <button id="btn-add-gxw" class="btn btn-primary">Connect GXW4104</button>
-          </div>
-          <div class="sim-banner" style="margin-top:0;">
-            <strong>In GXW4104 Web Admin (3 settings only):</strong>
-            1) <strong>Profile 1 &rarr; SIP Server:</strong> <code>&lt;this-server-ip&gt;:5060</code> &nbsp;|&nbsp;
-            2) <strong>Channels &rarr; Unconditional Call Forward to VoIP:</strong> <code>100</code> &nbsp;|&nbsp;
-            3) <strong>FXO Termination &rarr; Current Disconnect:</strong> <code>Yes</code>
-          </div>
-        </div>
-
-        <div class="grid-2">
-          <div class="panel">
-            <div class="panel-head">
-              <h2>External SIP Trunks (Analog FXO &amp; Digital SIP)</h2>
-              <p class="muted">Connect GXW4104 / HT813 or NTC / Ncell SIP trunks</p>
-            </div>
-            <ul id="trunks-list" class="trunk-list"></ul>
-            <form id="form-add-trunk" class="inline-bar">
-              <input id="trunk-name" type="text" placeholder="Trunk Name" required />
-              <input id="trunk-host" type="text" placeholder="Host / IP" required />
-              <input id="trunk-port" type="number" value="5060" style="width:90px" />
-              <button type="submit" class="btn btn-primary">Add Trunk</button>
+          <section class="v-card"><div class="v-card__head"><h2 class="v-card__title" data-l>SIP trunks</h2></div><div class="v-card__body v-stack">
+            <div class="v-table-wrap" tabindex="0" aria-label="SIP trunks" data-l-label="SIP trunks"><table class="v-table"><thead><tr><th data-l>Name</th><th data-l>Address</th><th data-l>Account</th><th data-l>Status</th><th data-l>Actions</th></tr></thead><tbody id="trunks-body"></tbody></table></div>
+            <form class="c-formrow" id="form-trunk" novalidate>
+              <div class="v-field c-grow"><label class="v-label" for="tr-name" data-l>Name</label><input class="v-input" id="tr-name" name="name" autocomplete="off"></div>
+              <div class="v-field c-grow"><label class="v-label" for="tr-host" data-l>Host or IP address</label><input class="v-input" id="tr-host" name="host" autocomplete="off"></div>
+              <div class="v-field c-short"><label class="v-label" for="tr-port" data-l>Port</label><input class="v-input" id="tr-port" name="port" inputmode="numeric" value="5060"></div>
+              <div class="v-field"><label class="v-label" for="tr-user" data-l>Account (optional)</label><input class="v-input" id="tr-user" name="username" autocomplete="off" placeholder="+97771597020@ims.ntc.net.np"></div>
+              <div class="v-field"><label class="v-label" for="tr-pass" data-l>Password (optional)</label><input class="v-input" id="tr-pass" name="password" type="password" autocomplete="new-password"></div>
+              <div class="v-field"><label class="v-label" for="tr-match" data-l>Match IP / CIDR (optional)</label><input class="v-input v-mono" id="tr-match" name="match_ip" autocomplete="off" placeholder="10.40.30.4/32"></div>
+              <div class="v-field"><label class="v-label" for="tr-proxy" data-l>Outbound proxy (optional)</label><input class="v-input v-mono" id="tr-proxy" name="outbound_proxy" autocomplete="off" placeholder="10.40.30.4"></div>
+              <button class="v-btn v-btn--primary" data-l>Add trunk</button>
             </form>
-          </div>
-
-          <div class="panel">
-            <div class="panel-head">
-              <h2>Generated Asterisk Config</h2>
-              <button id="btn-load-conf" class="btn btn-ghost btn-sm">Load Config</button>
-            </div>
-            <pre id="ast-preview" class="code-box">Click "Load Config" to inspect pjsip.conf &amp; extensions.conf...</pre>
+          </div></section>
+          <section class="v-card"><div class="v-card__head"><h2 class="v-card__title" data-l>Commander &amp; station escalation</h2></div><div class="v-card__body v-stack">
+            <p class="v-muted" data-l>Saved numbers appear as one-click Forward and Conference buttons on live calls.</p>
+            <div class="v-table-wrap" tabindex="0" aria-label="Escalation targets" data-l-label="Escalation targets"><table class="v-table"><thead><tr><th data-l>Label</th><th data-l>Number or desk</th><th data-l>Short code</th><th data-l>Actions</th></tr></thead><tbody id="presets-body"></tbody></table></div>
+            <form class="c-formrow" id="form-preset" novalidate>
+              <div class="v-field c-grow"><label class="v-label" for="pr-label" data-l>Label</label><input class="v-input" id="pr-label" name="label" autocomplete="off" placeholder="Palpa"></div>
+              <div class="v-field c-grow"><label class="v-label" for="pr-num" data-l>Number or desk</label><input class="v-input v-mono" id="pr-num" name="target_number" inputmode="tel" autocomplete="off" placeholder="075521100"></div>
+              <div class="v-field c-short"><label class="v-label" for="pr-code" data-l>Short code</label><input class="v-input v-mono" id="pr-code" name="short_code" autocomplete="off" placeholder="**75#"></div>
+              <button class="v-btn v-btn--primary" data-l>Add target</button>
+            </form>
+          </div></section>
+          <section class="v-card"><div class="v-card__head"><h2 class="v-card__title" data-l>Generated Asterisk configuration</h2><button type="button" class="v-btn v-btn--sm" id="btn-conf" data-l>Show</button></div><div class="v-card__body"><pre class="c-code" id="conf-text" tabindex="0" hidden></pre></div></section>
+        </div>
+      </section>
+      <section class="c-view" id="view-test" data-title="Test calls" hidden>
+        <div class="v-stack">
+          <div class="v-alert v-alert--info"><span data-l>Test calls never ring a real phone. They are marked as simulated and left out of reports.</span></div>
+          <div class="c-two">
+            <section class="v-card"><div class="v-card__head"><h2 class="v-card__title" data-l>Simulate a call</h2></div><div class="v-card__body v-stack">
+              <p id="sim-off" class="v-muted" hidden data-l>Simulated calls are switched off on this server.</p>
+              <form id="form-sim" class="v-stack">
+                <div class="c-formrow">
+                  <div class="v-field"><label class="v-label" for="sim-caller" data-l>Caller</label><input class="v-input" id="sim-caller" name="caller" value="9841000100"></div>
+                  <div class="v-field"><label class="v-label" for="sim-dialed" data-l>Line</label><select class="v-select" id="sim-dialed" name="dialed_number"></select></div>
+                </div>
+                <label class="v-check"><input type="checkbox" name="auto_answer" checked> <span data-l>Answer automatically</span></label>
+                <div><button class="v-btn v-btn--primary" data-l>Simulate call</button></div>
+              </form>
+              <div id="sim-result" aria-live="polite"></div>
+            </div></section>
+            <section class="v-card"><div class="v-card__head"><h2 class="v-card__title" data-l>Try the urgency ranking</h2></div><div class="v-card__body v-stack">
+              <form id="form-triage" class="v-stack">
+                <div class="v-field"><label class="v-label" for="ti-caller" data-l>Caller</label><input class="v-input" id="ti-caller" name="caller" value="9841223344"></div>
+                <div class="v-field"><label class="v-label" for="ti-text" data-l>What the caller says</label><textarea class="v-textarea" id="ti-text" name="text" rows="3" placeholder="यहाँ आगो लागेको छ, दमकल पठाइदिनुहोस्"></textarea></div>
+                <div class="v-field"><label class="v-label" for="ti-wav" data-l>Or a WAV recording</label><input class="v-input" type="file" id="ti-wav" accept=".wav,.wav16,audio/wav"></div>
+                <p class="v-hint" data-l>This adds a real item to the work queue. Resolve it when you finish.</p>
+                <div><button class="v-btn v-btn--primary" data-l>Add to queue</button></div>
+              </form>
+            </div></section>
           </div>
         </div>
       </section>
+      <section class="c-view" id="view-users" data-title="Users" hidden>
+        <div class="v-stack">
+          <div class="v-toolbar"><p class="v-muted c-lead c-grow" data-l>Operators take calls. Supervisors can also listen in and change routing. Admins control everything. Give each person their own login: two people sharing one count as the same operator, so both can take the same call back and nobody can tell who did what.</p><button type="button" class="v-btn v-btn--primary" id="btn-new-user" data-l>Add user</button></div>
+          <div class="v-card v-table-wrap" tabindex="0" aria-label="Users" data-l-label="Users"><table class="v-table v-table--rows"><thead><tr><th data-l>User name</th><th data-l>Name</th><th data-l>Role</th><th data-l>Desk</th><th data-l>Account</th><th data-l>Actions</th></tr></thead><tbody id="users-body"></tbody></table></div>
+        </div>
+      </section>
+      <section class="c-view" id="view-audit" data-title="Audit log" hidden>
+        <div class="v-stack">
+          <div class="v-toolbar"><p class="v-muted c-lead c-grow" data-l>Who changed what, newest first.</p><button type="button" class="v-btn" id="btn-audit-refresh" data-l>Refresh</button></div>
+          <div class="v-card v-table-wrap" tabindex="0" aria-label="Audit log" data-l-label="Audit log"><table class="v-table v-table--rows"><thead><tr><th data-l>Time</th><th data-l>User</th><th data-l>Action</th><th data-l>Target</th><th data-l>Detail</th><th data-l>Address</th></tr></thead><tbody id="audit-body"></tbody></table></div>
+          <div class="c-more" id="audit-more"></div>
+        </div>
+      </section>
+      <section class="c-view" id="view-backup" data-title="Backup and health" hidden>
+        <div class="c-two">
+          <section class="v-card"><div class="v-card__head"><h2 class="v-card__title" data-l>Backup</h2></div><div class="v-card__body v-stack">
+            <p data-l>Saves a copy of the settings, call log, incidents and users on this server. Calls keep working while it runs.</p>
+            <p class="v-muted" data-l>Recordings are not included. Copy the backup to another machine as well.</p>
+            <div><button type="button" class="v-btn v-btn--primary" id="btn-backup" data-l>Back up now</button></div>
+            <div id="backup-result" aria-live="polite"></div>
+            <div id="backup-list" class="v-stack"></div>
+          </div></section>
+          <section class="v-card"><div class="v-card__head"><h2 class="v-card__title" data-l>System health</h2></div><div class="v-card__body" id="health-body"></div></section>
+        </div>
+      </section>
+      </main>
     </div>
   </div>
-
-  <div id="toast-container" class="toast-container"></div>
+  <section class="c-player" id="player" aria-label="Recording player" data-l-label="Recording player" hidden>
+    <strong id="player-name" class="v-truncate"></strong>
+    <audio id="player-audio" controls preload="metadata"></audio>
+    <label class="c-player__speed"><span data-l>Speed</span> <select class="v-select" id="player-speed"><option>0.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option></select></label>
+    <button type="button" class="v-btn v-btn--ghost v-btn--sm" id="player-close" data-l>Close</button>
+  </section>
+  <div class="v-sr-only" id="live-region" aria-live="polite"></div>
+  <script src="/console/ne.js"></script>
+  <script src="/console/core.js"></script>
+  <script src="/console/calls.js"></script>
+  <script src="/console/queue.js"></script>
+  <script src="/console/detail.js"></script>
+  <script src="/console/records.js"></script>
+  <script src="/console/admin.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

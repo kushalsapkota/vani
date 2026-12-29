@@ -1,532 +1,584 @@
-/* Vani Clean Phone — WebRTC SIP Softphone with Preset & Custom Call Forwarding */
+"use strict";
+/* Vani Clean Phone — WebRTC SIP Softphone wired to phone.html + ui.js. */
+(function () {
+  const { el, setText, icon } = Vani;
+  const $ = (id) => document.getElementById(id);
 
-let ua = null;
-let currentSession = null;
-let timerInterval = null;
-let callSeconds = 0;
-let ringInterval = null;
-let presets = [];
-let transferMode = "blind"; // "blind" | "conference"
-let activePeerNumber = "";
-let callHistory = JSON.parse(localStorage.getItem("vani_call_history") || "[]");
-let watchdogTimer = null;
-let wakeLock = null;
-let manualDisconnect = false;
+  let ua = null;
+  let current = null;
+  let heldSessions = [];
+  let manualOff = true;
+  let callSec = 0;
+  let timerId = 0;
+  let ringId = 0;
+  let watchdog = 0;
+  let audioCtx = null;
+  let statusData = null;
 
-async function acquireWakeLock() {
-  if (!("wakeLock" in navigator)) return;
-  try {
-    wakeLock = await navigator.wakeLock.request("screen");
-  } catch (_) {}
-}
+  const CREDS_KEY = "vani.phone.creds";
+  const RECENT_KEY = "vani.phone.recent";
+  const CUSTOM_DIR_KEY = "vani.phone.dir";
 
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && !manualDisconnect) {
-    acquireWakeLock();
-  }
-});
+  const isHttps = location.protocol === "https:";
+  const defaultWsPort = isHttps ? "8089" : "8088";
 
-function notifyIncomingOS(caller) {
-  if ("Notification" in window && Notification.permission === "granted") {
+  function loadCreds() {
     try {
-      const n = new Notification("Vani 100 — Incoming Call", {
+      const c = JSON.parse(localStorage.getItem(CREDS_KEY) || "{}");
+      let wsPort = String(c.wsPort || defaultWsPort);
+      if (isHttps && wsPort === "8088") wsPort = "8089";
+      if (!isHttps && wsPort === "8089") wsPort = "8088";
+      return {
+        ext: String(c.ext || (Vani.user && Vani.user.ext) || ""),
+        pass: String(c.pass || ""),
+        host: String(c.host || location.hostname),
+        wsPort,
+      };
+    } catch {
+      return { ext: (Vani.user && Vani.user.ext) || "", pass: "", host: location.hostname, wsPort: defaultWsPort };
+    }
+  }
+
+  function saveCreds(c) {
+    localStorage.setItem(CREDS_KEY, JSON.stringify(c));
+  }
+
+  /* ---------- Ringtone & Notifications ---------- */
+  function ring(on) {
+    if (ringId) { clearInterval(ringId); ringId = 0; }
+    if (!on) return;
+    const pulse = () => {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        audioCtx = audioCtx || new Ctx();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        const t = audioCtx.currentTime;
+        [440, 480].forEach((freq) => {
+          const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+          o.frequency.value = freq;
+          g.gain.setValueAtTime(0.001, t);
+          g.gain.exponentialRampToValueAtTime(0.07, t + 0.03);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+          o.connect(g).connect(audioCtx.destination);
+          o.start(t); o.stop(t + 0.58);
+        });
+      } catch { /* audio blocked */ }
+    };
+    pulse();
+    ringId = setInterval(pulse, 1800);
+  }
+
+  function notifyCall(caller) {
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    try {
+      const n = new Notification("Vani Phone — Incoming Call", {
         body: `Caller: ${caller}`,
         icon: "/icon-192.png",
-        requireInteraction: true,
+        tag: "vani-phone-ring",
+        renotify: true,
       });
-      n.onclick = () => {
-        window.focus();
-        n.close();
-      };
-    } catch (_) {}
+      n.onclick = () => { window.focus(); n.close(); };
+    } catch { /* ignore */ }
   }
-}
 
-function copyNumber(num) {
-  const clean = String(num || "").trim();
-  if (!clean) return;
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(clean).then(
-      () => toast(`Copied ${clean} to clipboard`),
-      () => toast(`Number: ${clean}`)
-    );
-  } else {
-    toast(`Number: ${clean}`);
+  /* ---------- Line Status ---------- */
+  function setLine(tone, label, btnLabel) {
+    $("line-dot").className = "v-dot v-dot--" + tone;
+    setText($("line-text"), label);
+    setText($("btn-line"), btnLabel);
   }
-}
 
-function addCallHistory(number, direction, durationSec) {
-  callHistory.unshift({
-    number: number || "Unknown",
-    direction,
-    durationSec: durationSec || 0,
-    time: new Date().toLocaleTimeString(),
+  /* ---------- Dialpad & Speed Dial ---------- */
+  const KEYS = [
+    ["1", ""], ["2", "ABC"], ["3", "DEF"],
+    ["4", "GHI"], ["5", "JKL"], ["6", "MNO"],
+    ["7", "PQRS"], ["8", "TUV"], ["9", "WXYZ"],
+    ["*", ""], ["0", "+"], ["#", ""],
+  ];
+
+  function buildKeypad(container, onDigit) {
+    container.replaceChildren(...KEYS.map(([d, sub]) => {
+      const b = el("button", { type: "button", class: "v-btn p-key" }, d, sub ? el("small", {}, sub) : null);
+      b.addEventListener("click", () => onDigit(d));
+      return b;
+    }));
+  }
+
+  buildKeypad($("dial-keys"), (d) => {
+    const inp = $("dial-input");
+    inp.value += d;
+    inp.focus();
   });
-  callHistory = callHistory.slice(0, 30);
-  localStorage.setItem("vani_call_history", JSON.stringify(callHistory));
-  renderCallHistory();
-}
 
-function renderCallHistory() {
-  const root = $("call-history-list");
-  if (!root) return;
-  if (!callHistory.length) {
-    root.innerHTML = `<div class="sub">No calls recorded yet.</div>`;
-    return;
-  }
-  root.innerHTML = callHistory
-    .map(
-      (h) => `
-      <div class="history-row">
-        <div>
-          <div class="history-num">${h.direction === "IN" ? "&#8601;" : "&#8599;"} ${h.number}</div>
-          <div class="history-meta">${h.time} &bull; ${h.durationSec}s</div>
-        </div>
-        <div class="history-actions">
-          <button class="chip-btn" onclick="window._copyHist('${h.number}')">Copy</button>
-          <button class="chip-btn" onclick="window._dialPreset('${h.number}')">Call</button>
-        </div>
-      </div>
-    `
-    )
-    .join("");
-}
-
-window._copyHist = (num) => copyNumber(num);
-
-window._setTransferMode = (mode) => {
-  transferMode = mode;
-  $("mode-blind").classList.toggle("active", mode === "blind");
-  $("mode-conf").classList.toggle("active", mode === "conference");
-  $("btn-fwd-custom").textContent = mode === "conference" ? "Add 3-Way" : "Transfer";
-};
-
-const $ = (id) => document.getElementById(id);
-
-function toast(msg) {
-  const el = $("phone-toast");
-  el.textContent = msg;
-  el.style.display = "block";
-  clearTimeout(el._t);
-  el._t = setTimeout(() => {
-    el.style.display = "none";
-  }, 3000);
-}
-
-function playRingtone(on) {
-  if (!on) {
-    clearInterval(ringInterval);
-    ringInterval = null;
-    return;
-  }
-  if (ringInterval) return;
-  const beep = () => {
+  buildKeypad($("tone-keys"), (d) => {
+    if (!current) return;
     try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.value = 440;
-      gain.gain.value = 0.08;
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      setTimeout(() => {
-        osc.stop();
-        ctx.close();
-      }, 350);
-    } catch (_) {}
-  };
-  beep();
-  ringInterval = setInterval(beep, 1400);
-}
+      current.sendDTMF(d);
+      $("tones-sent").textContent += d;
+    } catch { /* ignore */ }
+  });
 
-function startTimer() {
-  callSeconds = 0;
-  $("call-timer").textContent = "00:00";
-  clearInterval(timerInterval);
-  timerInterval = setInterval(() => {
-    callSeconds += 1;
-    const m = String(Math.floor(callSeconds / 60)).padStart(2, "0");
-    const s = String(callSeconds % 60).padStart(2, "0");
-    $("call-timer").textContent = `${m}:${s}`;
-  }, 1000);
-}
+  $("btn-back").addEventListener("click", () => {
+    const inp = $("dial-input");
+    inp.value = inp.value.slice(0, -1);
+    inp.focus();
+  });
 
-function stopTimer() {
-  clearInterval(timerInterval);
-  timerInterval = null;
-}
+  const SERVICES = [["100", "Police"], ["101", "Fire"], ["102", "Ambulance"], ["103", "Traffic"]];
+  $("speed").replaceChildren(...SERVICES.map(([num, name]) => {
+    const b = el("button", { type: "button", class: "v-btn v-btn--sm" }, el("strong", { class: "v-mono" }, num), " ", name);
+    b.addEventListener("click", () => placeCall(num));
+    return b;
+  }));
 
-function showPanel(mode) {
-  $("incoming-panel").classList.toggle("hidden", mode !== "incoming");
-  $("active-panel").classList.toggle("hidden", mode !== "active");
-  $("dialer-panel").classList.toggle("hidden", mode !== "idle");
-}
+  setText($("dial-h"), "Dial");
+  setText($("btn-call"), "Call");
 
-function attachAudio(session) {
-  if (!session.connection) return;
-  const playTracks = (stream) => {
-    const audio = $("remote-audio");
-    audio.srcObject = stream;
-    audio.play().catch(() => {});
-  };
-  const receivers = session.connection.getReceivers ? session.connection.getReceivers() : [];
-  const tracks = receivers.map((r) => r.track).filter(Boolean);
-  if (tracks.length) {
-    playTracks(new MediaStream(tracks));
+  /* ---------- Recent & Directory ---------- */
+  function loadRecent() {
+    try { return JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); } catch { return []; }
   }
-  session.connection.ontrack = (ev) => {
-    if (ev.streams && ev.streams[0]) {
-      playTracks(ev.streams[0]);
-    } else if (ev.track) {
-      playTracks(new MediaStream([ev.track]));
+  function pushRecent(number, dir, sec) {
+    const list = loadRecent();
+    list.unshift({ number: number || "Unknown", dir, sec: sec || 0, at: Math.floor(Date.now() / 1000) });
+    localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 30)));
+    renderRecent();
+  }
+  function renderRecent() {
+    const box = $("recent");
+    const list = loadRecent();
+    if (!list.length) {
+      box.replaceChildren(el("div", { class: "v-empty v-small" }, "No recent calls on this phone."));
+      return;
     }
-  };
-}
-
-function bindSession(session, peerLabel, direction) {
-  currentSession = session;
-  activePeerNumber = peerLabel;
-  $("active-peer").textContent = peerLabel;
-
-  session.on("accepted", () => {
-    playRingtone(false);
-    showPanel("active");
-    startTimer();
-    attachAudio(session);
+    box.replaceChildren(...list.map((r) => el("div", { class: "p-item" },
+      el("div", { class: "p-item__meta" },
+        el("strong", { class: "v-mono" }, r.number),
+        el("span", { class: "v-muted v-small" }, `${r.dir} · ${Vani.time.duration(r.sec)} · ${Vani.time.clock(r.at)}`)),
+      el("button", { type: "button", class: "v-btn v-btn--sm", onclick: () => placeCall(r.number) }, "Call"))));
+  }
+  $("btn-clear").addEventListener("click", () => {
+    localStorage.removeItem(RECENT_KEY);
+    renderRecent();
   });
 
-  session.on("confirmed", () => {
-    playRingtone(false);
-    showPanel("active");
-    attachAudio(session);
+  function loadCustomDir() {
+    try { return JSON.parse(localStorage.getItem(CUSTOM_DIR_KEY) || "[]"); } catch { return []; }
+  }
+  function renderDirectory() {
+    const q = ($("dir-filter").value || "").trim().toLowerCase();
+    const items = [];
+    if (statusData) {
+      (statusData.extensions || []).forEach((e) => items.push({ name: e.name, number: e.ext, kind: "Desk" }));
+      (statusData.forward_presets || []).forEach((p) => items.push({ name: p.label, number: p.target_number, kind: "Preset" }));
+    }
+    loadCustomDir().forEach((c) => items.push({ name: c.name, number: c.number, kind: "Saved" }));
+    const filtered = items.filter((i) => !q || (i.name + " " + i.number).toLowerCase().includes(q));
+    const box = $("dir");
+    if (!filtered.length) {
+      box.replaceChildren(el("div", { class: "v-empty v-small" }, "No matching numbers."));
+      return;
+    }
+    box.replaceChildren(...filtered.map((i) => el("div", { class: "p-item" },
+      el("div", { class: "p-item__meta" },
+        el("strong", {}, i.name),
+        el("span", { class: "v-mono v-muted v-small" }, `${i.number} · ${i.kind}`)),
+      el("button", { type: "button", class: "v-btn v-btn--sm", onclick: () => placeCall(i.number) }, "Call"))));
+
+    $("move-list").replaceChildren(...items.map((i) => el("option", { value: i.number }, `${i.name} (${i.number})`)));
+  }
+  $("dir-filter").addEventListener("input", renderDirectory);
+
+  $("btn-add").addEventListener("click", () => {
+    const nm = el("input", { class: "v-input", placeholder: "Name" });
+    const num = el("input", { class: "v-input v-mono", inputmode: "tel", placeholder: "Number" });
+    Vani.dialog({
+      title: "Add number to directory",
+      size: "sm",
+      initialFocus: nm,
+      body: el("div", { class: "v-stack" }, Vani.field("Name", nm), Vani.field("Number", num)),
+      actions: [
+        { label: "Cancel", kind: "ghost" },
+        { label: "Save", kind: "primary", onClick: () => {
+          Vani.fieldError(nm, nm.value.trim() ? "" : "Enter a name.");
+          Vani.fieldError(num, num.value.trim() ? "" : "Enter a number.");
+          if (!nm.value.trim() || !num.value.trim()) return false;
+          const list = loadCustomDir();
+          list.unshift({ name: nm.value.trim(), number: num.value.trim() });
+          localStorage.setItem(CUSTOM_DIR_KEY, JSON.stringify(list.slice(0, 100)));
+          renderDirectory();
+        } },
+      ],
+    });
   });
 
-  session.on("peerconnection", (e) => {
-    e.peerconnection.ontrack = (ev) => {
-      const audio = $("remote-audio");
-      audio.srcObject = ev.streams && ev.streams[0] ? ev.streams[0] : new MediaStream([ev.track]);
-      audio.play().catch(() => {});
+  /* ---------- Caller Context Panel ---------- */
+  async function openCallerContext(number) {
+    $("ctx-empty").hidden = true;
+    const box = $("contexts");
+    const card = el("section", { class: "v-card p-ctx-card" },
+      el("div", { class: "v-row" },
+        el("strong", { class: "v-mono" }, number || "Unknown"),
+        el("span", { class: "v-badge v-badge--info" }, "Live call")),
+      el("div", { class: "v-muted v-small" }, "Loading caller history..."));
+    box.replaceChildren(card);
+
+    if (number && !/^(unknown|anonymous)$/i.test(number)) {
+      try {
+        const h = await Vani.get(`/api/callers/${encodeURIComponent(number)}/history`);
+        const calls = (h && h.calls) || [];
+        card.lastChild.textContent = calls.length ? `${calls.length} previous call(s) on record.` : "First contact from this number.";
+      } catch {
+        card.lastChild.textContent = "Caller history unavailable.";
+      }
+    } else {
+      card.lastChild.textContent = "Number hidden.";
+    }
+  }
+
+  $("btn-new-inc").addEventListener("click", () => {
+    window.open("/#console", "_blank");
+  });
+
+  /* ---------- Audio & Call Session ---------- */
+  function getAudioSink() {
+    let sink = $("remote-audio");
+    if (!sink) {
+      const box = $("audio-sinks");
+      box.hidden = false;
+      sink = el("audio", { id: "remote-audio", autoplay: true, playsinline: true, style: "width:0;height:0;opacity:0;position:fixed;pointer-events:none;" });
+      box.append(sink);
+    }
+    return sink;
+  }
+
+  function playStream(stream) {
+    if (!stream) return;
+    const sink = getAudioSink();
+    if (sink.srcObject !== stream) sink.srcObject = stream;
+    sink.muted = false;
+    sink.volume = 1;
+    sink.play().catch(() => {});
+  }
+
+  function attachAudio(session) {
+    const conn = session && session.connection;
+    if (!conn) return;
+    const rec = conn.getReceivers ? conn.getReceivers() : [];
+    const tracks = rec.map((r) => r.track).filter(Boolean);
+    if (tracks.length) playStream(new MediaStream(tracks));
+    conn.ontrack = (ev) => {
+      playStream(ev.streams && ev.streams[0] ? ev.streams[0] : new MediaStream([ev.track]));
     };
-  });
-
-  const cleanup = () => {
-    playRingtone(false);
-    addCallHistory(peerLabel, direction, callSeconds);
-    stopTimer();
-    currentSession = null;
-    $("btn-mute").textContent = "Mute";
-    $("btn-hold").textContent = "Hold";
-    showPanel("idle");
-  };
-
-  session.on("ended", cleanup);
-  session.on("failed", (e) => {
-    toast(`Call ended: ${e.cause || "Failed"}`);
-    cleanup();
-  });
-}
-
-async function forwardCall(target) {
-  const num = String(target || "").trim();
-  if (!num) {
-    toast("Enter a number first");
-    return;
   }
-  if (!currentSession) {
-    toast("No active call");
-    return;
+
+  function startTimer() {
+    clearInterval(timerId);
+    callSec = 0;
+    setText($("call-timer"), "00:00");
+    timerId = setInterval(() => {
+      callSec += 1;
+      setText($("call-timer"), Vani.time.duration(callSec));
+    }, 1000);
   }
-  if (transferMode === "conference") {
-    const res = await fetch("/api/calls/conference", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ext: $("sip-ext").value.trim(), target: num }),
+
+  function paintActiveCall(peer, stateLabel) {
+    $("call").hidden = false;
+    setText($("call-state"), stateLabel);
+    setText($("call-number"), peer || "Unknown");
+    setText($("call-name"), "");
+    setText($("btn-mute"), current && current.isMuted && current.isMuted().audio ? "Unmute" : "Mute");
+    setText($("btn-hold"), current && current.isOnHold && current.isOnHold().local ? "Resume" : "Hold");
+    setText($("btn-hangup"), "End call");
+  }
+
+  function bindSession(session, peer, direction) {
+    current = session;
+    paintActiveCall(peer, direction === "IN" ? "Ringing" : "Calling");
+    openCallerContext(peer);
+
+    const onUp = () => {
+      ring(false);
+      $("incoming").hidden = true;
+      paintActiveCall(peer, "Connected");
+      startTimer();
+      attachAudio(session);
+    };
+    session.on("accepted", onUp);
+    session.on("confirmed", onUp);
+    session.on("peerconnection", (e) => {
+      const pc = e && e.peerconnection;
+      if (!pc) return;
+      pc.ontrack = (ev) => {
+        playStream(ev.streams && ev.streams[0] ? ev.streams[0] : new MediaStream([ev.track]));
+      };
     });
-    const data = await res.json();
-    toast(`3-Way Conference started with ${num} (${data.room})`);
-    return;
-  }
-  const host = $("sip-host").value.trim() || window.location.hostname;
-  try {
-    currentSession.refer(`sip:${num}@${host}`);
-    toast(`Blind forwarding call to ${num}...`);
-  } catch (_) {
-    const res = await fetch("/api/calls/transfer", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ext: $("sip-ext").value.trim(), target: num }),
+
+    const cleanup = () => {
+      ring(false);
+      $("incoming").hidden = true;
+      clearInterval(timerId);
+      pushRecent(peer, direction, callSec);
+      if (current === session) current = null;
+      $("call").hidden = true;
+      $("tones").hidden = true;
+      $("tones-sent").textContent = "";
+    };
+    session.on("ended", cleanup);
+    session.on("failed", (e) => {
+      const code = e && e.message && e.message.status_code;
+      const reason = e && e.message && e.message.reason_phrase;
+      const detail = code ? `${code} ${reason || ""}`.trim() : (e && e.cause) || "Failed";
+      Vani.toast(`Call ended: ${detail}`, { kind: "warn" });
+      cleanup();
     });
-    const data = await res.json();
-    toast(data.redirected ? `Forwarded to ${num}` : data.message);
   }
-}
 
-async function loadPresets() {
-  try {
-    const res = await fetch("/api/forward-presets");
-    const data = await res.json();
-    presets = data.forward_presets || [];
-    renderPresets();
-  } catch (_) {}
-}
-
-function renderPresets() {
-  const fwdEl = $("fwd-presets");
-  const idleEl = $("idle-presets");
-  fwdEl.innerHTML = presets
-    .map(
-      (p) =>
-        `<button class="preset-btn" onclick="window._fwdPreset('${p.target_number}')"><strong>${p.target_number}</strong>${p.label}</button>`
-    )
-    .join("");
-  idleEl.innerHTML = presets
-    .map(
-      (p) =>
-        `<button class="preset-btn" onclick="window._dialPreset('${p.target_number}')"><strong>${p.target_number}</strong>${p.label}</button>`
-    )
-    .join("");
-}
-
-window._fwdPreset = (num) => forwardCall(num);
-window._dialPreset = (num) => {
-  $("dial-input").value = num;
-  $("btn-call").click();
-};
-
-function connectSip() {
-  if (typeof JsSIP === "undefined") {
-    toast("JsSIP library not loaded");
-    return;
+  function placeCall(target) {
+    const num = String(target || "").trim();
+    if (!num) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      Vani.toast("Microphone unavailable. Open https://" + location.hostname + ":8443/phone", { kind: "warn" });
+      return;
+    }
+    if (!ua || !ua.isRegistered()) {
+      Vani.toast("Connect your phone line first (click Settings or Connect).", { kind: "warn" });
+      return;
+    }
+    const creds = loadCreds();
+    const session = ua.call(`sip:${num}@${creds.host}`, {
+      mediaConstraints: { audio: true, video: false },
+      pcConfig: { iceServers: [] },
+    });
+    bindSession(session, num, "OUT");
   }
-  manualDisconnect = false;
-  const ext = $("sip-ext").value.trim();
-  const pass = $("sip-pass").value;
-  const host = $("sip-host").value.trim() || window.location.hostname;
-  const wsPort = $("sip-ws-port").value.trim() || "8088";
-  const proto = window.location.protocol === "https:" ? "wss" : "ws";
 
-  localStorage.setItem("vani_sip_creds", JSON.stringify({ ext, pass, host, wsPort }));
-  if ("Notification" in window && Notification.permission === "default") {
-    Notification.requestPermission().catch(() => {});
-  }
-  acquireWakeLock();
-
-  if (ua) ua.stop();
-
-  const socket = new JsSIP.WebSocketInterface(`${proto}://${host}:${wsPort}/ws`);
-  ua = new JsSIP.UA({
-    sockets: [socket],
-    uri: `sip:${ext}-web@${host}`,
-    authorization_user: ext,
-    password: pass,
-    register: true,
-    register_expires: 120,
-    connection_recovery_min_interval: 2,
-    connection_recovery_max_interval: 15,
+  $("dial").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    placeCall($("dial-input").value);
   });
 
-  clearInterval(watchdogTimer);
-  watchdogTimer = setInterval(() => {
-    if (manualDisconnect || !ua) return;
-    if (!ua.isConnected()) {
-      $("reg-status").textContent = "Reconnecting...";
-      $("reg-status").style.color = "#fcd34d";
-      try {
-        ua.start();
-      } catch (_) {}
-    } else if (!ua.isRegistered()) {
-      try {
-        ua.register();
-      } catch (_) {}
+  $("btn-mute").addEventListener("click", () => {
+    if (!current) return;
+    const muted = current.isMuted().audio;
+    if (muted) current.unmute({ audio: true }); else current.mute({ audio: true });
+    $("btn-mute").setAttribute("aria-pressed", String(!muted));
+    setText($("btn-mute"), !muted ? "Unmute" : "Mute");
+  });
+
+  $("btn-hold").addEventListener("click", () => {
+    if (!current) return;
+    const held = current.isOnHold().local;
+    if (held) current.unhold(); else current.hold();
+    $("btn-hold").setAttribute("aria-pressed", String(!held));
+    setText($("btn-hold"), !held ? "Resume" : "Hold");
+  });
+
+  $("btn-tones").addEventListener("click", () => {
+    const t = $("tones");
+    t.hidden = !t.hidden;
+    $("btn-tones").setAttribute("aria-expanded", String(!t.hidden));
+  });
+
+  $("btn-hangup").addEventListener("click", () => {
+    if (!current) return;
+    try { current.terminate(); } catch { /* ignore */ }
+  });
+
+  async function serverMove(mode) {
+    const target = ($("move-target").value || "").trim();
+    const creds = loadCreds();
+    if (!target || !creds.ext) return;
+    try {
+      const r = await Vani.post(`/api/calls/${mode}`, { ext: creds.ext, target });
+      Vani.toast(r.message || (mode === "conference" ? `Added ${target} to call.` : `Forwarded to ${target}.`), { kind: "ok" });
+    } catch (e) { Vani.fail(e); }
+  }
+
+  $("btn-blind").addEventListener("click", () => {
+    const target = ($("move-target").value || "").trim();
+    if (!target || !current) return;
+    const creds = loadCreds();
+    try {
+      current.refer(`sip:${target}@${creds.host}`);
+      Vani.toast(`Transferring to ${target}...`, { kind: "ok" });
+    } catch {
+      serverMove("transfer");
+    }
+  });
+  $("btn-conf").addEventListener("click", () => serverMove("conference"));
+  $("btn-ask").addEventListener("click", () => serverMove("transfer"));
+
+  /* ---------- JsSIP Connection ---------- */
+  function connectLine(creds) {
+    if (typeof JsSIP === "undefined") {
+      setLine("emergency", "Phone engine missing", "Retry");
+      return;
+    }
+    if (!creds.ext || !creds.pass) {
+      setLine("muted", "Not configured", "Settings");
+      openSettings(creds);
+      return;
+    }
+    manualOff = false;
+    if ("Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission().catch(() => {});
+    }
+    if (ua) { try { ua.stop(); } catch {} }
+
+    const proto = isHttps ? "wss" : "ws";
+    setLine("warn", `Connecting ${creds.ext}...`, "Disconnect");
+    const socket = new JsSIP.WebSocketInterface(`${proto}://${creds.host}:${creds.wsPort}/ws`);
+    ua = new JsSIP.UA({
+      sockets: [socket],
+      uri: `sip:${creds.ext}-web@${creds.host}`,
+      authorization_user: creds.ext,
+      password: creds.pass,
+      register: true,
+      register_expires: 120,
+      connection_recovery_min_interval: 2,
+      connection_recovery_max_interval: 15,
+    });
+
+    ua.on("registered", () => setLine("ok", `Online · Desk ${creds.ext}`, "Disconnect"));
+    ua.on("registrationFailed", (e) => setLine("emergency", `Auth failed (${e.cause})`, "Reconnect"));
+    ua.on("disconnected", () => {
+      if (manualOff) setLine("muted", "Offline", "Connect");
+      else setLine("warn", "Reconnecting...", "Disconnect");
+    });
+    ua.on("newRTCSession", (data) => {
+      const s = data.session;
+      if (s.direction !== "incoming") return;
+      if (current) { s.terminate({ status_code: 486 }); return; }
+      const peer = s.remote_identity.uri.user || s.remote_identity.display_name || "Caller";
+      const inc = $("incoming");
+      inc.replaceChildren(
+        el("div", { class: "p-incoming__who" }, el("span", { class: "v-small" }, "Incoming emergency call"), el("strong", {}, peer)),
+        el("div", { class: "p-incoming__acts" },
+          el("button", { type: "button", class: "v-btn v-btn--lg v-btn--primary", onclick: () => {
+            ring(false); inc.hidden = true;
+            s.answer({ mediaConstraints: { audio: true, video: false }, pcConfig: { iceServers: [] } });
+          } }, "Answer"),
+          el("button", { type: "button", class: "v-btn v-btn--lg v-btn--danger", onclick: () => {
+            ring(false); inc.hidden = true;
+            s.terminate({ status_code: 486 });
+          } }, "Decline")));
+      inc.hidden = false;
+      bindSession(s, peer, "IN");
+      ring(true);
+      notifyCall(peer);
+    });
+    ua.start();
+  }
+
+  function disconnectLine() {
+    manualOff = true;
+    if (ua) { try { ua.stop(); } catch {} }
+    setLine("muted", "Offline", "Connect");
+  }
+
+  $("btn-line").addEventListener("click", () => {
+    const c = loadCreds();
+    if (!c.ext || !c.pass) { openSettings(c); return; }
+    if (ua && ua.isConnected() && !manualOff) disconnectLine();
+    else connectLine(c);
+  });
+
+  function openSettings(creds = loadCreds()) {
+    const ext = el("input", { class: "v-input v-mono", value: creds.ext, placeholder: "1001" });
+    const pass = el("input", { class: "v-input", type: "password", value: creds.pass });
+    const host = el("input", { class: "v-input v-mono", value: creds.host });
+    const wsPort = el("input", { class: "v-input v-mono", value: creds.wsPort });
+    Vani.dialog({
+      title: "Phone line settings",
+      size: "sm",
+      initialFocus: ext,
+      body: el("div", { class: "v-stack" },
+        Vani.field("Desk extension", ext),
+        Vani.field("SIP password", pass),
+        Vani.field("Server host", host),
+        Vani.field("WebSocket port (8089 WSS / 8088 WS)", wsPort)),
+      actions: [
+        { label: "Cancel", kind: "ghost" },
+        { label: "Save & connect", kind: "primary", onClick: () => {
+          const next = {
+            ext: ext.value.trim(),
+            pass: pass.value,
+            host: host.value.trim() || location.hostname,
+            wsPort: wsPort.value.trim() || defaultWsPort,
+          };
+          if (!next.ext || !next.pass) {
+            Vani.fieldError(ext, next.ext ? "" : "Enter your desk extension.");
+            Vani.fieldError(pass, next.pass ? "" : "Enter your SIP password.");
+            return false;
+          }
+          saveCreds(next);
+          connectLine(next);
+        } },
+      ],
+    });
+  }
+  $("btn-settings").addEventListener("click", () => openSettings());
+
+  $("btn-keys").addEventListener("click", () => {
+    Vani.dialog({
+      title: "Phone shortcuts",
+      size: "sm",
+      body: el("dl", { class: "v-kv" },
+        el("dt", {}, "Enter"), el("dd", {}, "Dial number in box"),
+        el("dt", {}, "M / H"), el("dd", {}, "Mute / Hold active call")),
+      actions: [{ label: "Close", kind: "primary" }],
+    });
+  });
+
+  /* ---------- Watchdog & BroadcastChannel ---------- */
+  clearInterval(watchdog);
+  watchdog = setInterval(() => {
+    if (!manualOff && ua && !ua.isConnected()) {
+      try { ua.start(); } catch {}
     }
   }, 15000);
 
-  ua.on("registered", () => {
-    $("reg-status").textContent = `Online • Ext ${ext}`;
-    $("reg-status").style.color = "#6ee7b7";
-    $("btn-connect").disabled = true;
-    $("btn-disconnect").disabled = false;
-    $("account-panel").classList.add("hidden");
-    toast(`Connected as Ext ${ext}`);
+  window.addEventListener("online", () => {
+    if (!manualOff && ua && !ua.isConnected()) { try { ua.start(); } catch {} }
   });
 
-  ua.on("registrationFailed", (e) => {
-    $("reg-status").textContent = `Auth Failed (${e.cause})`;
-    $("reg-status").style.color = "#fda4af";
-    toast(`SIP Registration failed: ${e.cause}`);
-  });
-
-  ua.on("disconnected", () => {
-    $("reg-status").textContent = "Disconnected";
-    $("reg-status").style.color = "#94a3b8";
-    $("btn-connect").disabled = false;
-    $("btn-disconnect").disabled = true;
-  });
-
-  ua.on("newRTCSession", (data) => {
-    const session = data.session;
-    if (session.direction === "incoming") {
-      if (currentSession) {
-        session.terminate({ status_code: 486 });
-        return;
+  try {
+    const ch = new BroadcastChannel("vani-phone");
+    ch.addEventListener("message", (ev) => {
+      if (ev.data && ev.data.type === "dial" && ev.data.number) {
+        ch.postMessage({ type: "ack", id: ev.data.id });
+        $("dial-input").value = ev.data.number;
+        $("dial-input").focus();
+        window.focus();
       }
-      const caller = session.remote_identity.display_name || session.remote_identity.uri.user || "Caller";
-      $("incoming-caller").textContent = caller;
-      bindSession(session, caller, "IN");
-      showPanel("incoming");
-      playRingtone(true);
-      notifyIncomingOS(caller);
-      if (window.vaniDesktop && window.vaniDesktop.notifyIncoming) {
-        window.vaniDesktop.notifyIncoming();
-      }
+    });
+  } catch { /* no BroadcastChannel */ }
+
+  /* ---------- Boot ---------- */
+  async function boot() {
+    Vani.prefs($("prefs"));
+    $("btn-signout").addEventListener("click", () => Vani.logout());
+    renderRecent();
+
+    const user = await Vani.me();
+    if (!user) return;
+
+    Vani.events.on("snapshot", (d) => { statusData = d; renderDirectory(); });
+    Vani.events.on("status", (d) => { statusData = d; renderDirectory(); });
+    Vani.events.start({ snapshotUrl: "/api/status" });
+
+    const qDial = new URLSearchParams(location.search).get("dial");
+    if (qDial) $("dial-input").value = qDial;
+
+    const creds = loadCreds();
+    if (creds.ext && creds.pass) {
+      connectLine(creds);
+    } else {
+      setLine("muted", "Offline", "Connect");
     }
-  });
-
-  ua.start();
-}
-
-$("btn-connect").addEventListener("click", connectSip);
-$("btn-disconnect").addEventListener("click", () => {
-  manualDisconnect = true;
-  clearInterval(watchdogTimer);
-  if (ua) ua.stop();
-});
-$("btn-settings-toggle").addEventListener("click", () => {
-  $("account-panel").classList.toggle("hidden");
-});
-
-$("btn-answer").addEventListener("click", () => {
-  if (!currentSession) return;
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    toast("Mic blocked on HTTP! Open https://<server-ip>:8443/phone");
-    return;
   }
-  copyNumber(activePeerNumber);
-  currentSession.answer({ mediaConstraints: { audio: true, video: false } });
-});
-$("btn-copy-incoming").addEventListener("click", () => copyNumber(activePeerNumber));
-$("btn-copy-active").addEventListener("click", () => copyNumber(activePeerNumber));
-$("btn-clear-history").addEventListener("click", () => {
-  callHistory = [];
-  localStorage.removeItem("vani_call_history");
-  renderCallHistory();
-});
-$("btn-reject").addEventListener("click", () => {
-  if (!currentSession) return;
-  currentSession.terminate({ status_code: 486 });
-});
-$("btn-hangup").addEventListener("click", () => {
-  if (currentSession) currentSession.terminate();
-});
-$("btn-mute").addEventListener("click", () => {
-  if (!currentSession) return;
-  const muted = currentSession.isMuted().audio;
-  if (muted) {
-    currentSession.unmute({ audio: true });
-    $("btn-mute").textContent = "Mute";
-  } else {
-    currentSession.mute({ audio: true });
-    $("btn-mute").textContent = "Unmute";
-  }
-});
-$("btn-hold").addEventListener("click", () => {
-  if (!currentSession) return;
-  const held = currentSession.isOnHold().local;
-  if (held) {
-    currentSession.unhold();
-    $("btn-hold").textContent = "Hold";
-  } else {
-    currentSession.hold();
-    $("btn-hold").textContent = "Resume";
-  }
-});
 
-$("btn-fwd-custom").addEventListener("click", () => {
-  forwardCall($("fwd-custom-num").value);
-});
-
-$("btn-call").addEventListener("click", () => {
-  if (!ua || !ua.isRegistered()) {
-    toast("Connect SIP account first");
-    $("account-panel").classList.remove("hidden");
-    return;
-  }
-  const target = $("dial-input").value.trim();
-  if (!target) return;
-  const host = $("sip-host").value.trim() || window.location.hostname;
-  const session = ua.call(`sip:${target}@${host}`, {
-    mediaConstraints: { audio: true, video: false },
-  });
-  bindSession(session, target, "OUT");
-  showPanel("active");
-});
-
-document.querySelectorAll(".key").forEach((k) => {
-  k.addEventListener("click", () => {
-    $("dial-input").value += k.dataset.k;
-    if (currentSession) {
-      try {
-        currentSession.sendDTMF(k.dataset.k);
-      } catch (_) {}
-    }
-  });
-});
-
-$("btn-backspace").addEventListener("click", () => {
-  const v = $("dial-input").value;
-  $("dial-input").value = v.slice(0, -1);
-});
-
-$("btn-add-preset").addEventListener("click", async () => {
-  const label = $("new-preset-label").value.trim();
-  const target_number = $("new-preset-num").value.trim();
-  if (!label || !target_number) return;
-  await fetch("/api/forward-presets", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ label, target_number }),
-  });
-  $("new-preset-label").value = "";
-  $("new-preset-num").value = "";
-  toast(`Added preset ${target_number}`);
-  await loadPresets();
-});
-
-$("sip-host").value = window.location.hostname || "localhost";
-$("sip-ws-port").value = window.location.protocol === "https:" ? "8089" : "8088";
-renderCallHistory();
-loadPresets();
-
-// Auto-connect 24/7 using saved credentials
-try {
-  const saved = JSON.parse(localStorage.getItem("vani_sip_creds") || "null");
-  if (saved && saved.ext && saved.pass) {
-    $("sip-ext").value = saved.ext;
-    $("sip-pass").value = saved.pass;
-    if (saved.host) $("sip-host").value = saved.host;
-    if (saved.wsPort) $("sip-ws-port").value = saved.wsPort;
-    setTimeout(connectSip, 400);
-  }
-} catch (_) {}
-
-// Register Service Worker for native PWA installation (Windows / Linux / Android)
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("/sw.js").catch(() => {});
-}
-
-let deferredPrompt = null;
-window.addEventListener("beforeinstallprompt", (e) => {
-  e.preventDefault();
-  deferredPrompt = e;
-  $("btn-install-pwa").classList.remove("hidden");
-});
-
-$("btn-install-pwa").addEventListener("click", async () => {
-  if (!deferredPrompt) return;
-  deferredPrompt.prompt();
-  await deferredPrompt.userChoice;
-  deferredPrompt = null;
-  $("btn-install-pwa").classList.add("hidden");
-});
+  boot().catch((e) => Vani.fail(e));
+})();

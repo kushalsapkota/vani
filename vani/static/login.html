@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vani — Sign in</title>
+  <link rel="icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/ui.css">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/ui.js"></script>
+</head>
+<body class="c-login-body">
+  <main class="c-login-shell" id="main">
+    <section class="c-login-aside" aria-label="Service overview">
+      <div class="c-login-brand">
+        <span class="c-login-badge v-mono">100</span>
+        <div>
+          <strong>Vani</strong>
+          <span class="v-muted">Nepal Emergency Dispatch</span>
+        </div>
+      </div>
+      <h1 class="c-login-headline" id="aside-title">Emergency call routing and dispatch console.</h1>
+      <p class="v-muted c-login-copy" id="aside-copy">Sequential hunt-group failover for Police (100), Fire (101), Ambulance (102), and Traffic (103) with live desk monitoring, incident tracking, and callbacks.</p>
+      <dl class="c-login-lines">
+        <div><dt class="v-mono">100</dt><dd>Police Control</dd></div>
+        <div><dt class="v-mono">101</dt><dd>Fire Brigade</dd></div>
+        <div><dt class="v-mono">102</dt><dd>Ambulance</dd></div>
+        <div><dt class="v-mono">103</dt><dd>Traffic Police</dd></div>
+      </dl>
+    </section>
+
+    <section class="c-login-card v-card" aria-labelledby="login-heading">
+      <div class="v-card__head">
+        <h2 class="v-card__title" id="login-heading">Sign in</h2>
+        <span id="login-prefs" class="v-row"></span>
+      </div>
+      <div class="v-card__body">
+        <div id="setup-notice" class="v-alert v-alert--info" hidden>
+          <span id="setup-notice-text">First-time setup: create the administrator account for this dispatch server.</span>
+        </div>
+        <form id="login-form" class="v-stack" novalidate>
+          <div class="v-field">
+            <label class="v-label" for="li-user" id="lbl-user">Username</label>
+            <input class="v-input" id="li-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+          </div>
+          <div class="v-field">
+            <label class="v-label" for="li-pass" id="lbl-pass">Password</label>
+            <input class="v-input" id="li-pass" name="password" type="password" autocomplete="current-password" required>
+            <p class="v-hint" id="pass-hint" hidden>Use at least 10 characters with a mix of letters, numbers, or symbols.</p>
+          </div>
+          <div class="v-field" id="confirm-wrap" hidden>
+            <label class="v-label" for="li-confirm" id="lbl-confirm">Confirm password</label>
+            <input class="v-input" id="li-confirm" name="confirm" type="password" autocomplete="new-password">
+          </div>
+          <div id="login-error" class="v-alert v-alert--warn" role="alert" hidden></div>
+          <button class="v-btn v-btn--primary v-btn--lg v-btn--block" type="submit" id="li-submit">Sign in</button>
+        </form>
+      </div>
+    </section>
+  </main>
+  <script>
+    "use strict";
+    (function () {
+      const $ = (id) => document.getElementById(id);
+      let setupMode = false;
+
+      Vani.prefs($("login-prefs"));
+
+      function applyText() {
+        const ne = Vani.i18n.lang === "ne";
+        $("aside-title").textContent = ne ? "आकस्मिक कल राउटिङ र डिस्प्याच कन्सोल।" : "Emergency call routing and dispatch console.";
+        $("lbl-user").textContent = Vani.t("login.username");
+        $("lbl-pass").textContent = Vani.t("login.password");
+        $("lbl-confirm").textContent = ne ? "पासवर्ड दोहोर्याउनुहोस्" : "Confirm password";
+        $("login-heading").textContent = setupMode ? (ne ? "प्रशासक खाता बनाउनुहोस्" : "Create admin account") : Vani.t("login.submit");
+        $("li-submit").textContent = setupMode ? (ne ? "खाता बनाएर सुरु गर्नुहोस्" : "Create account and continue") : Vani.t("login.submit");
+        $("setup-notice").hidden = !setupMode;
+        $("confirm-wrap").hidden = !setupMode;
+        $("pass-hint").hidden = !setupMode;
+        $("li-pass").autocomplete = setupMode ? "new-password" : "current-password";
+      }
+
+      window.addEventListener("vani:lang", applyText);
+      applyText();
+
+      async function checkState() {
+        try {
+          const data = await Vani.get("/api/me", { reauth: false });
+          if (data && data.user) {
+            const next = new URLSearchParams(location.search).get("next");
+            location.replace(Vani.safeNext(next, "/"));
+            return;
+          }
+          setupMode = !!(data && data.setup_mode);
+          applyText();
+          $("li-user").focus();
+        } catch (e) {
+          $("login-error").textContent = e.message || "Could not reach the server.";
+          $("login-error").hidden = false;
+        }
+      }
+
+      $("login-form").addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const errBox = $("login-error");
+        errBox.hidden = true;
+        const username = $("li-user").value.trim();
+        const password = $("li-pass").value;
+        Vani.fieldError($("li-user"), username ? "" : "Enter a username.");
+        Vani.fieldError($("li-pass"), password ? "" : "Enter a password.");
+        if (!username || !password) return;
+
+        if (setupMode) {
+          const confirm = $("li-confirm").value;
+          if (password !== confirm) {
+            Vani.fieldError($("li-confirm"), "Passwords do not match.");
+            return;
+          }
+          Vani.fieldError($("li-confirm"), "");
+        }
+
+        const btn = $("li-submit");
+        await Vani.busy(btn, async () => {
+          try {
+            if (setupMode) {
+              await Vani.post("/api/setup", { username, password }, { reauth: false });
+            } else {
+              await Vani.post("/api/login", { username, password }, { reauth: false });
+            }
+            Vani._signedIn();
+            const next = new URLSearchParams(location.search).get("next");
+            location.replace(Vani.safeNext(next, "/"));
+          } catch (e) {
+            errBox.textContent = e.message || "Sign in failed.";
+            errBox.hidden = false;
+            $("li-pass").value = "";
+            $("li-pass").focus();
+          }
+        });
+      });
+
+      checkState();
+    })();
+  </script>
+</body>
+</html>

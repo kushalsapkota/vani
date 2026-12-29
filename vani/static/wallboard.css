@@ -1,0 +1,108 @@
+/* Wallboard: read from across a room. In wall mode 1rem = 1/67.5 of the screen height (16px at
+   1920x1080, 32px at 3840x2160), so every size scales with the screen and nothing scrolls. */
+.wb { min-height: 100vh; padding: 1rem; display: flex; flex-direction: column; gap: 1rem; line-height: 1.2; }
+.wb h1, .wb h2, .wb p { margin: 0; }
+
+.wb-head { display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; }
+.wb-title { font-size: 2rem; font-weight: 650; }
+.wb-fresh { display: flex; align-items: center; gap: .6rem; font-size: 1.5rem; color: var(--v-text-2); }
+.wb-mark { width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--v-ok); flex: none; }
+.wb:not([data-data="live"]) .wb-mark { border-radius: 0; background: var(--v-emergency); }
+.wb-clock { margin-left: auto; font-size: 1.75rem; color: var(--v-text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wb-clock strong { font-size: 3rem; font-weight: 650; color: var(--v-text); margin-left: 1rem; }
+
+.wb-band { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem 2rem; padding: 1rem 1.5rem; border-radius: var(--v-r); font-size: 1.9rem; }
+.wb-band strong { font-size: 3.5rem; font-weight: 750; line-height: 1.1; }
+.wb-band[data-level="alarm"] { background: var(--v-emergency); color: var(--v-on-emergency); }
+.wb-band[data-level="warn"] { background: var(--v-warn-soft); color: var(--v-warn-text); border: .2rem solid var(--v-warn); padding-block: .5rem; }
+.wb-band[data-level="warn"] strong { font-size: 2.25rem; }
+.wb-band[data-level="alarm"][data-pulse="true"] { animation: wb-pulse 2s steps(1) 5; }
+@keyframes wb-pulse { 50% { outline: .5rem solid var(--v-text); outline-offset: -.75rem; } }
+
+.wb-main { flex: 1; display: flex; flex-direction: column; gap: 1rem; min-height: 0; }
+
+.wb-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
+.wb-tile { background: var(--v-surface); border: .15rem solid var(--v-line); border-radius: var(--v-r); padding: 1rem 1.25rem; min-width: 0; display: flex; flex-direction: column; }
+.wb-tile h2 { font-size: 1.6rem; font-weight: 600; color: var(--v-text-2); }
+.wb-big { font-size: 7rem; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wb .wb-note { font-size: 1.5rem; color: var(--v-text-2); margin-top: auto; min-height: 1.2em; }
+.wb-tile--wait { display: grid; grid-template-columns: 1fr 1.3fr; gap: 0 1rem; align-content: space-between; }
+.wb-tile--wait .wb-note { grid-column: 1 / -1; }
+.wb-tile[data-tone="warn"] { background: var(--v-warn-soft); border-color: var(--v-warn); }
+.wb-tile[data-tone="warn"] :is(h2, p) { color: var(--v-warn-text); }
+.wb-tile[data-tone="alarm"] { background: var(--v-emergency); border-color: var(--v-emergency); }
+.wb-tile[data-tone="alarm"] :is(h2, p) { color: var(--v-on-emergency); }
+.wb-tile[data-tone="unknown"] { border-style: dashed; border-color: var(--v-line-strong); }
+
+.wb-services { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; }
+.wb-svc { background: var(--v-surface); border: .15rem solid var(--v-line); border-radius: var(--v-r); padding: .75rem 1.25rem; min-width: 0; }
+.wb-svc h2 { font-size: 1.9rem; font-weight: 650; display: flex; gap: .75rem; min-width: 0; line-height: 1.4; }
+.wb-svc h2 span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-svc dl { margin: .25rem 0 0; display: grid; grid-template-columns: 1.3fr 1fr 1fr; align-items: end; }
+.wb-svc dl > div { display: flex; flex-direction: column-reverse; min-width: 0; }
+.wb-svc dt { font-size: 1.4rem; color: var(--v-text-2); line-height: 1.35; white-space: nowrap; }
+.wb-svc dd { margin: 0; font-size: 3.25rem; font-weight: 650; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.wb-svc dl > div:first-child dd { font-size: 5rem; color: var(--v-ok-text); }
+.wb-svc p { font-size: 1.5rem; font-weight: 650; min-height: 1.35em; line-height: 1.35; color: var(--v-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wb-svc[data-tone="alarm"] { border-color: var(--v-emergency); border-width: .4rem; padding: .5rem 1rem; }
+.wb-svc[data-tone="alarm"] dl > div:first-child dd, .wb-svc[data-tone="alarm"] p { color: var(--v-emergency-text); }
+.wb-svc:is([data-tone="off"], [data-tone="unknown"]) { border-style: dashed; border-color: var(--v-line-strong); }
+.wb-svc:is([data-tone="off"], [data-tone="unknown"]) dl > div:first-child dd { color: var(--v-text-2); }
+
+.wb-desks { flex: 1; min-height: 0; display: grid; gap: .5rem; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
+.wb-desk { --c: var(--v-line-strong); min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; padding: 0 calc(var(--u, 1.5rem) * .4); background: var(--v-surface); border: .15rem solid var(--v-line); border-left: .6rem solid var(--c); border-radius: var(--v-r); font-size: calc(var(--u, 1.5rem) * .62); line-height: 1.35; }
+.wb-desk > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wb-desk b { font-size: var(--u, 1.5rem); font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.wb-desk i { font-style: normal; color: var(--v-text-2); }
+.wb-desks[data-names="false"] i { display: none; }
+.wb-desk span { font-weight: 650; }
+.wb-desk[data-s="IDLE"] { --c: var(--v-ok); }
+.wb-desk[data-s="IDLE"] span { color: var(--v-ok-text); }
+.wb-desk[data-s="BUSY"] { --c: var(--v-info); background: var(--v-info-soft); }
+.wb-desk[data-s="BUSY"] span { color: var(--v-info-text); }
+.wb-desk[data-s="RINGING"] { --c: var(--v-warn); background: var(--v-warn-soft); border-color: var(--v-warn); }
+.wb-desk[data-s="RINGING"] span { color: var(--v-warn-text); }
+.wb-desk:is([data-s="OFFLINE"], [data-s="OFF"]) { background: transparent; border-style: dashed; }
+.wb-desk:is([data-s="OFFLINE"], [data-s="OFF"]) :is(b, span) { color: var(--v-text-2); }
+/* Not known is neither free nor offline: striped, with a question mark in the text. */
+.wb-desk[data-s="UNKNOWN"] { border: .2rem dashed var(--v-warn); background: repeating-linear-gradient(135deg, var(--v-surface) 0 .75rem, var(--v-inset) .75rem 1.5rem); }
+.wb-desk[data-s="UNKNOWN"] span { color: var(--v-warn-text); }
+
+/* Old figures must not pass for live ones. */
+.wb:not([data-data="live"]) .wb-main { filter: grayscale(1); opacity: .5; }
+
+/* Wall mode */
+@media (min-width: 1000px) and (min-height: 540px) {
+  html { font-size: min(calc(100vw / 120), calc(100vh / 67.5)); }
+  .wb { height: 100vh; overflow: hidden; }
+  .wb-head { flex-wrap: nowrap; white-space: nowrap; }
+  .wb-tiles { grid-template-columns: 2.1fr 1fr 1fr 1fr 1.15fr; }
+  .wb-tile { min-height: 14rem; }
+  .wb-services { grid-template-columns: repeat(var(--svc, 4), minmax(0, 1fr)); }
+  .wb-full { opacity: 0; font-size: 1.1rem; }
+  .wb-head:hover .wb-full, .wb-full:focus-visible, .wb-moved .wb-full { opacity: 1; }
+  .wb-idle { cursor: none; }
+}
+/* Anything smaller scrolls like a normal page */
+@media not all and (min-width: 1000px) and (min-height: 540px) {
+  .wb-title { font-size: 1.25rem; }
+  .wb-fresh, .wb-clock { font-size: 1rem; }
+  .wb-clock strong { font-size: 1.25rem; margin-left: .25rem; }
+  .wb-band { font-size: 1rem; }
+  .wb-band strong, .wb-band[data-level="warn"] strong { font-size: 1.5rem; }
+  .wb-big { font-size: 3.5rem; }
+  .wb-tile h2, .wb .wb-note, .wb-svc p, .wb-svc dt { font-size: 1rem; }
+  .wb-svc h2 { font-size: 1.25rem; }
+  .wb-desks { flex: none; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); }
+  .wb-desk { font-size: 1rem; padding: .5rem; }
+  .wb-desk b { font-size: 1.5rem; }
+}
+@media (prefers-reduced-motion: reduce) { .wb-band { animation: none !important; } }
+
+/* TV Mode: hide interactive controls unless hovered and boost display contrast */
+.wb[data-tv="1"] #wb-prefs,
+.wb[data-tv="1"] #wb-tv { opacity: 0; transition: opacity 200ms ease; }
+.wb[data-tv="1"] .wb-head:hover #wb-prefs,
+.wb[data-tv="1"] .wb-head:hover #wb-tv,
+.wb[data-tv="1"] #wb-tv:focus-visible { opacity: 1; }
+.wb[data-tv="1"] .wb-big { font-size: clamp(3.5rem, 6vw, 5.5rem); }

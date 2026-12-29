@@ -1,3 +1,8 @@
+# Same settings as "./vani.sh docker-up", which also checks for active calls, detects a GPU
+# and can upgrade and roll back. Do not run both at once: they use the same container name.
+#
+# The data volume is now called vani_data everywhere. Installations started earlier with
+# docker compose have it as <folder>_vani_data; ./vani.sh docker-up shows how to copy it.
 services:
   vani:
     build: .
@@ -5,14 +10,26 @@ services:
     container_name: vani-pbx
     network_mode: host
     restart: unless-stopped
+    stop_grace_period: 30s
     env_file:
       - path: .env
         required: false
     environment:
-      - VANI_HTTP_PORT=${VANI_HTTP_PORT:-8080}
+      # Asterisk owns SIP in production; the built-in SIP simulator stays off.
       - VANI_ENABLE_SIP=0
     volumes:
       - vani_data:/data
+      - ./desktop-app/dist:/app/desktop-app/dist:ro
+    # No CPU limit on purpose: it would also slow down Asterisk.
+    mem_limit: ${VANI_MEMORY_LIMIT:-4g}
+    pids_limit: 2048
+    oom_score_adj: -500
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:
@@ -21,3 +38,4 @@ services:
 
 volumes:
   vani_data:
+    name: vani_data
