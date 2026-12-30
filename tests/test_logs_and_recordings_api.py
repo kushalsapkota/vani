@@ -142,6 +142,63 @@ class RecordingsAndCallLogApiTests(unittest.TestCase):
         status, _, _ = self._get("/api/logs/recordings.zip?status=MISSED")
         self.assertEqual(status, 404)
 
+        # Filter by line and desk
+        status, _, raw = self._get("/api/logs?line=100&desk=1001")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw)["summary"]["total"], 40)
+
+        status, _, raw = self._get("/api/logs?line=100&desk=1002")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw)["summary"]["total"], 0)
+
+    def test_recordings_filters_zip_transcribe_and_status_disk_warning(self) -> None:
+        wav1 = os.path.join(self.rec_dir, "2026-W53", "2026-12-28", "9841-100_20261228-100000_1735360001.1.wav")
+        wav2 = os.path.join(self.rec_dir, "2026-W53", "2026-12-28", "9842-101_20261228-100100_1735360002.1.wav")
+        _write_wav(wav1, duration_sec=2.0)
+        _write_wav(wav2, duration_sec=4.0)
+        self.db.record_completed_call(
+            call_id="1735360001.1", caller="9841", dialed_number="100",
+            answered_by="1001", status="ANSWERED", duration_sec=2, recording_path=wav1,
+        )
+        self.db.record_completed_call(
+            call_id="1735360002.1", caller="9842", dialed_number="101",
+            answered_by="1002", status="ANSWERED", duration_sec=4, recording_path=wav2,
+        )
+
+        # Browse filtered by desk & line
+        status, _, raw = self._get("/api/recordings/browse?desk=1001&line=100")
+        self.assertEqual(status, 200)
+        files = json.loads(raw)["files"]
+        self.assertEqual([f["answered_by"] for f in files], ["1001"])
+
+        # Recordings folder ZIP
+        status, _, zip_raw = self._get("/api/recordings/zip?path=2026-W53/2026-12-28&desk=1002")
+        self.assertEqual(status, 200)
+        with zipfile.ZipFile(io.BytesIO(zip_raw), "r") as zf:
+            self.assertEqual(zf.namelist(), ["9842-101_20261228-100100_1735360002.1.wav"])
+
+        # On-demand transcribe endpoint
+        rel = "2026-W53/2026-12-28/9841-100_20261228-100000_1735360001.1.wav"
+        fake_res = {"transcript_ne": "नमस्ते", "transcript_en": "Hello", "summary": "Test", "category": "GENERAL", "urgency_level": "LOW"}
+        with mock.patch("vani.server.transcribe_and_triage", return_value=fake_res):
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{self.port}/api/recordings/transcribe",
+                data=json.dumps({"path": rel}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.opener.open(req, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(json.loads(resp.read())["transcript_ne"], "नमस्ते")
+
+        # /api/status includes today_report and disk_warning when threshold is met
+        with mock.patch.dict(os.environ, {"VANI_DISK_WARN_PCT": "0"}):
+            status, _, raw = self._get("/api/status")
+            self.assertEqual(status, 200)
+            st = json.loads(raw)
+            self.assertIn("today_report", st)
+            self.assertIsNotNone(st["disk_warning"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -35,7 +35,9 @@
       "wall.b.busy.t": "Every desk is busy or offline. New emergency calls will wait.",
       "wall.b.wait.t": "{n} waiting, and every desk is busy or offline.",
       "wall.b.warn": "Needs attention", "wall.b.warn.t": "{what}", "wall.b.sim": "No phone system on this server",
-      "wall.b.sim.t": "Desk status is simulated. Real calls are not received here."
+      "wall.b.sim.t": "Desk status is simulated. Real calls are not received here.",
+      "wall.sound": "Alert sound", "wall.active": "Active calls", "wall.todaysum": "Today summary",
+      "wall.todaylines": "Today by line", "wall.topdesks": "Top desks today", "wall.talking": "Talking"
     },
     ne: {
       "wall.title": "आपतकालीन नियन्त्रण कक्ष", "wall.fullscreen": "पूरा स्क्रिन", "wall.now": "अहिले",
@@ -64,7 +66,9 @@
       "wall.b.busy.t": "सबै डेस्क व्यस्त वा अफलाइन छन्। नयाँ आपतकालीन कलले पर्खनुपर्नेछ।",
       "wall.b.wait.t": "{n} कल पर्खिरहेका छन्, र सबै डेस्क व्यस्त वा अफलाइन छन्।",
       "wall.b.warn": "ध्यान दिनुहोस्", "wall.b.warn.t": "{what}", "wall.b.sim": "यस सर्भरमा फोन प्रणाली छैन",
-      "wall.b.sim.t": "डेस्कको अवस्था अभ्यासका लागि हो। यहाँ वास्तविक कल आउँदैन।"
+      "wall.b.sim.t": "डेस्कको अवस्था अभ्यासका लागि हो। यहाँ वास्तविक कल आउँदैन।",
+      "wall.sound": "चेतावनी ध्वनि", "wall.active": "लाइभ कल", "wall.todaysum": "आजको सारांश",
+      "wall.todaylines": "आज लाइन अनुसार", "wall.topdesks": "आजका सक्रिय डेस्क", "wall.talking": "कुराकानीमा"
     }
   });
 
@@ -91,6 +95,36 @@
   }
 
   const WAITING = (c) => c.kind === "inbound" && c.state !== "TALKING";
+  const TALKING = (c) => c.state === "TALKING";
+
+  function talkingCalls(d, pbx) {
+    if (pbx === "lost") return [];
+    const extNames = new Map((d.extensions || []).map((e) => [String(e.ext), e.name || ""]));
+    if (pbx === "ok" && d.monitor) {
+      return (d.monitor.calls || []).filter(TALKING).map((c) => {
+        const ext = String(c.answered_by || c.desk || c.ext || "");
+        return {
+          id: String(c.call_id || c.uid || ext + ":" + (c.caller || "")),
+          ext,
+          desk: ext && extNames.get(ext) ? `${ext} ${extNames.get(ext)}` : ext || t("wall.talking"),
+          caller: String(c.caller || ""),
+          service: String(c.dialed || ""),
+          since: num(c.answered_at) ?? num(c.talking_since) ?? (num(c.duration_sec) === null ? null : now() - c.duration_sec),
+        };
+      });
+    }
+    return (d.active_calls || []).filter((c) => c.status === "ANSWERED").map((c) => {
+      const ext = String(c.answered_by || "");
+      return {
+        id: String(c.call_id || ext + ":" + (c.caller || "")),
+        ext,
+        desk: ext && extNames.get(ext) ? `${ext} ${extNames.get(ext)}` : ext || t("wall.talking"),
+        caller: String(c.caller || ""),
+        service: String(c.dialed_number || ""),
+        since: num(c.answered_at) ?? num(c.started_at),
+      };
+    });
+  }
 
   /** Calls waiting for an operator: [{service, since (null = not known), simulated}], or null if nobody can tell. */
   function waitingCalls(d, pbx) {
@@ -163,7 +197,8 @@
     // Only desks that a switched-on service rings can take an emergency call.
     const reach = new Set(services.filter((s) => s.on).flatMap((s) => s.members));
     const desks = count([...reach].map((x) => states.get(x)).filter(Boolean));
-    return { pbx, states, waiting, services, desks };
+    const talking = talkingCalls(d, pbx);
+    return { pbx, states, waiting, talking, services, desks };
   }
 
   // ---------- drawing ----------
@@ -195,6 +230,67 @@
       : [untimed && t("wall.waitunknown", { n: untimed }), sim && t("wall.simulated", { n: sim })].filter(Boolean).join(" · ");
     tile("wait", w.length, note, !w.length ? "" : wait !== null && wait >= LONG_WAIT ? "alarm" : "warn");
     Vani.setText($("v-longest"), wait === null ? "–" : Vani.time.duration(wait));
+    if (wait !== null && wait >= LONG_WAIT) maybeChime("wait");
+  }
+
+  function drawActive(v) {
+    const box = $("wb-active");
+    if (!box) return;
+    const list = (v && v.talking) || [];
+    box.hidden = !list.length;
+    if (!list.length) {
+      box.replaceChildren();
+      return;
+    }
+    Vani.list(box, list, {
+      key: (c) => c.id,
+      create: () => Vani.el("div", { class: "wb-call" },
+        Vani.el("strong", { class: "wb-call__desk" }),
+        Vani.el("span", { class: "wb-call__caller" }),
+        Vani.el("span", { class: "wb-call__svc" }),
+        Vani.el("b", { class: "wb-call__dur" })),
+      update: (node, c) => {
+        Vani.setText(node.children[0], c.desk);
+        Vani.setText(node.children[1], c.caller || "–");
+        Vani.setText(node.children[2], c.service || "");
+        const dur = c.since === null ? "–" : Vani.time.duration(Math.max(0, Math.floor(now() - c.since)));
+        Vani.setText(node.children[3], dur);
+      },
+    });
+  }
+
+  function drawToday(d) {
+    const box = $("wb-today");
+    if (!box) return;
+    const rep = d && d.today_report;
+    const svcs = (rep && rep.by_service) || [];
+    const desks = (rep && rep.by_desk) || [];
+    if (!svcs.length && !desks.length) {
+      box.hidden = true;
+      box.replaceChildren();
+      return;
+    }
+    box.hidden = false;
+    const extNames = new Map(((d && d.extensions) || []).map((e) => [String(e.ext), e.name || ""]));
+    const kids = [];
+    if (svcs.length) {
+      kids.push(Vani.el("div", { class: "wb-today__grp" },
+        Vani.el("span", { class: "wb-today__lbl" }, t("wall.todaylines")),
+        ...svcs.slice(0, 6).map((s) => Vani.el("span", { class: "wb-pill" },
+          Vani.el("b", {}, String(s.dialed_number || "–")),
+          ` ${s.answered || 0}/${s.count || s.total || 0}`))));
+    }
+    if (desks.length) {
+      kids.push(Vani.el("div", { class: "wb-today__grp" },
+        Vani.el("span", { class: "wb-today__lbl" }, t("wall.topdesks")),
+        ...desks.slice(0, 5).map((x) => {
+          const nm = extNames.get(String(x.ext)) || "";
+          return Vani.el("span", { class: "wb-pill" },
+            Vani.el("b", {}, nm ? `${x.ext} ${nm}` : String(x.ext)),
+            ` ${x.answered || 0} (${Vani.time.duration(x.talk_sec || 0)})`);
+        })));
+    }
+    box.replaceChildren(...kids);
   }
 
   function drawTiles(d, v) {
@@ -343,6 +439,8 @@
     view = status && !blank ? derive(status) : null;
     drawTiles(status || {}, view);
     drawServices(view);
+    drawActive(view);
+    drawToday(status || {});
     drawDesks(status || {}, view);
     tick();
   }
@@ -358,7 +456,10 @@
     Vani.setText($("wb-fresh-text"), !status ? t("wall.nodata")
       : t(live ? "wall.live" : "wall.notlive", { time: Vani.time.clock(now() - age) }));
     drawBand(view, age);
-    if (live && view) drawWaiting(view); // frozen while old: a counting timer looks live
+    if (live && view) {
+      drawWaiting(view); // frozen while old: a counting timer looks live
+      drawActive(view);
+    }
     if (age > STALE / 2) probe();
   }
 
@@ -420,6 +521,44 @@
 
   const wbPrefs = $("wb-prefs");
   if (wbPrefs) Vani.prefs(wbPrefs);
+
+  let soundOn = localStorage.getItem("vani.wb.sound") === "1";
+  let lastChimeAt = 0;
+  function maybeChime() {
+    if (!soundOn) return;
+    const nowMs = Date.now();
+    if (nowMs - lastChimeAt < 15000) return;
+    lastChimeAt = nowMs;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      [880, 1174].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.08, ctx.currentTime + idx * 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.14 + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + idx * 0.14);
+        osc.stop(ctx.currentTime + idx * 0.14 + 0.2);
+      });
+    } catch (_) {}
+  }
+
+  const wbSound = $("wb-sound");
+  if (wbSound) {
+    const applySound = () => wbSound.setAttribute("aria-pressed", String(soundOn));
+    wbSound.addEventListener("click", () => {
+      soundOn = !soundOn;
+      localStorage.setItem("vani.wb.sound", soundOn ? "1" : "0");
+      applySound();
+      if (soundOn) { lastChimeAt = 0; maybeChime(); }
+    });
+    applySound();
+  }
 
   const wbTv = $("wb-tv");
   if (wbTv) {

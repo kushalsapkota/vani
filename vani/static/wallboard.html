@@ -16,6 +16,7 @@
     <h1 class="wb-title" data-i18n="wall.title">Emergency control room</h1>
     <p class="wb-fresh"><span class="wb-mark" aria-hidden="true"></span><span id="wb-fresh-text">No data yet</span></p>
     <span id="wb-prefs" class="v-row"></span>
+    <button class="v-btn" id="wb-sound" type="button" aria-pressed="false" data-i18n="wall.sound">Alert sound</button>
     <button class="v-btn" id="wb-tv" type="button">TV mode</button>
     <button class="v-btn wb-full" id="wb-full" type="button" data-i18n="wall.fullscreen">Full screen</button>
     <p class="wb-clock"><span id="wb-date"></span> <strong id="wb-time">--:--:--</strong></p>
@@ -62,6 +63,10 @@
     </section>
 
     <section class="wb-services" id="wb-services" aria-label="Services" data-i18n-aria-label="wall.services"></section>
+
+    <section class="wb-active" id="wb-active" aria-label="Active calls" data-i18n-aria-label="wall.active" hidden></section>
+
+    <section class="wb-today" id="wb-today" aria-label="Today summary" data-i18n-aria-label="wall.todaysum" hidden></section>
 
     <section class="wb-desks" id="wb-desks" aria-label="Desks" data-i18n-aria-label="wall.desks"></section>
   </main>

@@ -153,23 +153,80 @@ def _enrich_recording_files(
     return files
 
 
+def _filter_enriched_files(
+    files: list[dict[str, Any]], desk: str = "", line: str = ""
+) -> list[dict[str, Any]]:
+    d_f = desk.strip()
+    l_f = line.strip()
+    if not d_f and not l_f:
+        return files
+    out = []
+    for item in files:
+        if d_f and str(item.get("answered_by") or "") != d_f:
+            continue
+        if l_f and str(item.get("dialed_number") or "") != l_f:
+            continue
+        out.append(item)
+    return out
+
+
+def _log_filters(qs: dict[str, list[str]]) -> dict[str, Any]:
+    return {
+        "q": (qs.get("q", [""])[0] or "").strip(),
+        "status": (qs.get("status", [""])[0] or "").strip(),
+        "from_": qs.get("from", [None])[0] or None,
+        "to": qs.get("to", [None])[0] or None,
+        "dialed_number": (qs.get("line", qs.get("dialed_number", [""]))[0] or "").strip(),
+        "answered_by": (qs.get("desk", qs.get("answered_by", [""]))[0] or "").strip(),
+    }
+
+
+def _disk_warning(db_path: str) -> dict[str, Any] | None:
+    try:
+        warn_pct = int(os.environ.get("VANI_DISK_WARN_PCT", "80") or "80")
+    except ValueError:
+        warn_pct = 80
+    anchor = os.path.dirname(os.path.abspath(db_path))
+    if not os.path.exists(anchor):
+        anchor = "/"
+    try:
+        usage = shutil.disk_usage(anchor)
+    except OSError:
+        return None
+    if usage.total <= 0:
+        return None
+    used_pct = round(100.0 * usage.used / usage.total, 1)
+    if used_pct < warn_pct:
+        return None
+    return {
+        "used_pct": used_pct,
+        "free_bytes": int(usage.free),
+        "total_bytes": int(usage.total),
+        "threshold_pct": warn_pct,
+    }
+
+
 def browse_recordings_dir(
     rec_dir: str,
     rel_path: str = "",
     mode: str = "weekly",
     query: str = "",
     db: Database | None = None,
+    desk: str = "",
+    line: str = "",
 ) -> dict[str, Any]:
     """Browse recordings like a file manager (weekly->daily or daily folders)."""
     rec_abs = os.path.abspath(rec_dir)
     clean_rel = rel_path.strip("/\\")
     q = query.strip().lower()
+    desk_f = desk.strip()
+    line_f = line.strip()
 
     if not os.path.isdir(rec_abs):
         return {"path": "", "breadcrumbs": [], "folders": [], "files": []}
 
-    # If search query is active, return matching files across all folders
-    if q:
+    # If search query or root desk/line filter is active, return matching files across all folders
+    if q or ((desk_f or line_f) and not clean_rel):
         matched: list[dict[str, Any]] = []
         for root_dir, _, filenames in os.walk(rec_abs):
             for fn in filenames:
@@ -177,20 +234,23 @@ def browse_recordings_dir(
                     continue
                 full = os.path.join(root_dir, fn)
                 rel = os.path.relpath(full, rec_abs).replace(os.sep, "/")
-                if q in rel.lower():
-                    wav_meta = inspect_wav(full) if fn.lower().endswith((".wav", ".wav16")) else {}
-                    matched.append(
-                        {
-                            "name": fn,
-                            "path": rel,
-                            "size_bytes": os.path.getsize(full),
-                            "duration_sec": wav_meta.get("duration_sec", 0.0),
-                            "mtime": int(os.path.getmtime(full)),
-                            "url": f"/api/recordings/file?path={quote(rel)}",
-                        }
-                    )
+                if q and q not in rel.lower():
+                    continue
+                wav_meta = inspect_wav(full) if fn.lower().endswith((".wav", ".wav16")) else {}
+                matched.append(
+                    {
+                        "name": fn,
+                        "path": rel,
+                        "size_bytes": os.path.getsize(full),
+                        "duration_sec": wav_meta.get("duration_sec", 0.0),
+                        "mtime": int(os.path.getmtime(full)),
+                        "url": f"/api/recordings/file?path={quote(rel)}",
+                    }
+                )
         matched.sort(key=lambda x: x["mtime"], reverse=True)
-        top = _enrich_recording_files(matched[:200], rec_abs, db)
+        limit = len(matched) if (desk_f or line_f) else 200
+        top = _enrich_recording_files(matched[:limit], rec_abs, db)
+        top = _filter_enriched_files(top, desk_f, line_f)[:200]
         return {"path": "", "breadcrumbs": [], "folders": [], "files": top}
 
     # Daily flat-folder virtual view (flattens YYYY-Www/YYYY-MM-DD into YYYY-MM-DD)
@@ -275,6 +335,7 @@ def browse_recordings_dir(
 
     files.sort(key=lambda x: x["mtime"], reverse=True)
     _enrich_recording_files(files, rec_abs, db)
+    files = _filter_enriched_files(files, desk_f, line_f)
     crumbs = []
     if clean_rel:
         acc = []
@@ -524,6 +585,7 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
                 return
 
             if path == "/api/status":
+                today_str = datetime.datetime.now().strftime("%Y-%m-%d")
                 self._send_json(
                     {
                         "service": "Vani Emergency SIP PBX",
@@ -534,6 +596,8 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
                         "ai_triage_enabled": ctx.db.is_ai_triage_enabled(),
                         "call_stats": ctx.db.get_call_stats(),
                         "reports": ctx.db.get_reports(),
+                        "today_report": ctx.db.get_reports(from_=today_str, to=today_str),
+                        "disk_warning": _disk_warning(ctx.db.db_path),
                         "asterisk_channels": ctx.monitor.get_active_channels() if ctx.monitor else [],
                         "auth_enabled": bool(ctx.admin_pass) or bool(ctx.auth.list_users()),
                         "sip_port": ctx.router.sip_port,
@@ -705,24 +769,19 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
 
             if path == "/api/logs.csv":
                 qs = parse_qs(urlparse(self.path).query)
-                q = (qs.get("q", [""])[0] or "").strip()
-                status = (qs.get("status", [""])[0] or "").strip()
-                from_ = qs.get("from", [None])[0] or None
-                to = qs.get("to", [None])[0] or None
+                flt = _log_filters(qs)
                 raw_limit = (qs.get("limit", [""])[0] or "").strip()
                 if raw_limit and raw_limit.lower() != "all":
-                    logs = ctx.db.list_call_logs(
-                        limit=int(raw_limit), q=q, status=status, from_=from_, to=to
-                    )
+                    logs = ctx.db.list_call_logs(limit=int(raw_limit), **flt)
                 else:
-                    logs = ctx.db.iter_call_logs(q=q, status=status, from_=from_, to=to)
+                    logs = ctx.db.iter_call_logs(**flt)
                 buf = io.StringIO()
                 w = csv.writer(buf)
                 w.writerow(["id", "call_id", "caller", "dialed_number", "status", "answered_by", "duration_sec", "started_at", "simulated"])
                 for r in logs:
                     w.writerow([r.get("id"), r.get("call_id"), r.get("caller"), r.get("dialed_number"), r.get("status"), r.get("answered_by"), r.get("duration_sec"), r.get("started_at"), r.get("simulated")])
                 data = buf.getvalue().encode("utf-8")
-                tag = "-".join(re.sub(r"[^A-Za-z0-9._-]", "", x) for x in (from_, to) if x)
+                tag = "-".join(re.sub(r"[^A-Za-z0-9._-]", "", x) for x in (flt["from_"], flt["to"]) if x)
                 fname = f"vani-call-log-{tag}.csv" if tag else "vani-call-log.csv"
                 self.send_response(200)
                 self.send_header("Content-Type", "text/csv; charset=utf-8")
@@ -734,10 +793,7 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
 
             if path == "/api/logs/recordings.zip":
                 qs = parse_qs(urlparse(self.path).query)
-                q = (qs.get("q", [""])[0] or "").strip()
-                status = (qs.get("status", [""])[0] or "").strip()
-                from_ = qs.get("from", [None])[0] or None
-                to = qs.get("to", [None])[0] or None
+                flt = _log_filters(qs)
                 rec_dir = os.path.abspath(os.environ.get("VANI_RECORDINGS_DIR", "/data/recordings"))
                 by_name: dict[str, str] | None = None
                 seen_paths: set[str] = set()
@@ -745,7 +801,7 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
                 zip_buf = io.BytesIO()
                 added = 0
                 with zipfile.ZipFile(zip_buf, "w", compression=zipfile.ZIP_STORED) as zf:
-                    for r in ctx.db.iter_call_logs(q=q, status=status, from_=from_, to=to):
+                    for r in ctx.db.iter_call_logs(**flt):
                         rp = str(r.get("recording_path") or "").strip()
                         if not rp:
                             continue
@@ -775,7 +831,7 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
                     self._send_json({"error": "No recordings found for this filter."}, 404)
                     return
                 data = zip_buf.getvalue()
-                tag = "-".join(re.sub(r"[^A-Za-z0-9._-]", "", x) for x in (from_, to) if x)
+                tag = "-".join(re.sub(r"[^A-Za-z0-9._-]", "", x) for x in (flt["from_"], flt["to"]) if x)
                 fname = f"vani-recordings-{tag}.zip" if tag else "vani-recordings.zip"
                 self.send_response(200)
                 self.send_header("Content-Type", "application/zip")
@@ -927,7 +983,58 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
                 rel_path = (qs.get("path", [""])[0] or "").strip()
                 mode = (qs.get("mode", ["weekly"])[0] or "weekly").strip()
                 query = (qs.get("q", [""])[0] or "").strip()
-                self._send_json(browse_recordings_dir(rec_dir, rel_path, mode, query, db=ctx.db))
+                desk = (qs.get("desk", [""])[0] or "").strip()
+                line = (qs.get("line", [""])[0] or "").strip()
+                self._send_json(browse_recordings_dir(rec_dir, rel_path, mode, query, db=ctx.db, desk=desk, line=line))
+                return
+
+            if path == "/api/recordings/zip":
+                rec_dir = os.path.abspath(os.environ.get("VANI_RECORDINGS_DIR", "/data/recordings"))
+                qs = parse_qs(urlparse(self.path).query)
+                rel_path = (qs.get("path", [""])[0] or "").strip()
+                mode = (qs.get("mode", ["weekly"])[0] or "weekly").strip()
+                query = (qs.get("q", [""])[0] or "").strip()
+                desk = (qs.get("desk", [""])[0] or "").strip()
+                line = (qs.get("line", [""])[0] or "").strip()
+                res = browse_recordings_dir(rec_dir, rel_path, mode, query, db=ctx.db, desk=desk, line=line)
+                file_items = list(res.get("files") or [])
+                if not file_items and rel_path:
+                    # Folder may contain subfolders (e.g., weekly folder)
+                    target_dir = os.path.normpath(os.path.join(rec_dir, rel_path.strip("/\\")))
+                    if target_dir.startswith(rec_dir + os.sep) and os.path.isdir(target_dir):
+                        walked: list[dict[str, Any]] = []
+                        for r_dir, _, fns in os.walk(target_dir):
+                            for fn in fns:
+                                if fn.lower().endswith(AUDIO_EXTS):
+                                    full = os.path.join(r_dir, fn)
+                                    rel = os.path.relpath(full, rec_dir).replace(os.sep, "/")
+                                    walked.append({"name": fn, "path": rel, "duration_sec": 0.0})
+                        _enrich_recording_files(walked, rec_dir, ctx.db)
+                        file_items = _filter_enriched_files(walked, desk, line)
+                if not file_items:
+                    self._send_json({"error": "No recordings found in this folder."}, 404)
+                    return
+                zip_buf = io.BytesIO()
+                seen_arc: set[str] = set()
+                with zipfile.ZipFile(zip_buf, "w", compression=zipfile.ZIP_STORED) as zf:
+                    for item in file_items:
+                        target = os.path.normpath(os.path.join(rec_dir, str(item.get("path") or "")))
+                        if not target.startswith(rec_dir + os.sep) or not os.path.isfile(target):
+                            continue
+                        arc = os.path.basename(target)
+                        if arc in seen_arc:
+                            base, ext = os.path.splitext(arc)
+                            arc = f"{base}_{len(seen_arc)}{ext}"
+                        seen_arc.add(arc)
+                        zf.write(target, arcname=arc)
+                data = zip_buf.getvalue()
+                tag = re.sub(r"[^A-Za-z0-9._-]", "_", rel_path.strip("/\\") or "all")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Disposition", f'attachment; filename="vani-recordings-{tag}.zip"')
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
                 return
 
             if path == "/api/recordings":
@@ -1018,23 +1125,12 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
 
             if path == "/api/logs":
                 qs = parse_qs(urlparse(self.path).query)
-                q = (qs.get("q", [""])[0] or "").strip()
-                status = (qs.get("status", [""])[0] or "").strip()
-                from_ = qs.get("from", [None])[0] or None
-                to = qs.get("to", [None])[0] or None
+                flt = _log_filters(qs)
                 items = ctx.db.list_call_logs(
                     limit=int(qs.get("limit", ["50"])[0] or "50"),
-                    q=q,
-                    status=status,
-                    from_=from_,
-                    to=to,
+                    **flt,
                 )
-                summary = ctx.db.summarize_call_logs(
-                    q=q,
-                    status=status,
-                    from_=from_,
-                    to=to,
-                )
+                summary = ctx.db.summarize_call_logs(**flt)
                 self._send_json({"call_logs": items, "logs": items, "summary": summary})
                 return
 
@@ -1415,6 +1511,17 @@ def make_handler(ctx: VaniContext) -> type[BaseHTTPRequestHandler]:
             if path == "/api/recordings/organize":
                 rec_dir = os.environ.get("VANI_RECORDINGS_DIR", "/data/recordings")
                 res = organize_recordings_dir(rec_dir)
+                self._send_json(res)
+                return
+
+            if path == "/api/recordings/transcribe":
+                rec_dir = os.path.abspath(os.environ.get("VANI_RECORDINGS_DIR", "/data/recordings"))
+                rel = str(body.get("path") or "").strip()
+                target = os.path.normpath(os.path.join(rec_dir, rel.lstrip("/\\")))
+                if not rel or not target.startswith(rec_dir + os.sep) or not os.path.isfile(target):
+                    self._send_json({"error": "Recording not found"}, 404)
+                    return
+                res = transcribe_and_triage(audio_path=target)
                 self._send_json(res)
                 return
 

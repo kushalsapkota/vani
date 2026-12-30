@@ -1386,6 +1386,7 @@ class Database:
         to: Any = None,
         before_id: Any = None,
         dialed_number: str = "",
+        answered_by: str = "",
         include_simulated: bool = True,
     ) -> tuple[str, list[Any]]:
         where, args = ["1"], []
@@ -1414,6 +1415,9 @@ class Database:
         if dialed_number:
             where.append("dialed_number = ?")
             args.append(_loose(dialed_number))
+        if answered_by:
+            where.append("answered_by = ?")
+            args.append(_loose(answered_by))
         if not include_simulated:
             where.append("simulated = 0")
         if before_id not in (None, ""):

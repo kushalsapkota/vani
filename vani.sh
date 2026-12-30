@@ -404,8 +404,40 @@ backup() {
   mv "$out.partial" "$out"
   LAST_BACKUP="$out"
   echo "Backup saved and checked ($MODE mode): $out"
-  echo "It contains passwords, the certificate key and call recordings. Copy it to another"
-  echo "computer: a backup on this disk is lost together with the disk."
+  local sync_dest
+  sync_dest="$(env_value VANI_BACKUP_SYNC_DEST "")"
+  if [ -n "$sync_dest" ]; then
+    sync_backup_file "$out" "$sync_dest" || warn "Off-box backup sync to $sync_dest failed."
+  else
+    echo "It contains passwords, the certificate key and call recordings. Copy it to another"
+    echo "computer: a backup on this disk is lost together with the disk."
+  fi
+}
+
+sync_backup_file() {
+  local src="$1" dest="$2"
+  [ -n "$dest" ] || die "Set VANI_BACKUP_SYNC_DEST in $ENV_FILE (e.g. backup@192.168.1.10:/backups/vani/)."
+  if command -v rsync >/dev/null 2>&1; then
+    rsync -az "$src" "$dest"
+  else
+    scp "$src" "$dest"
+  fi
+  echo "Synced backup to $dest"
+}
+
+backup_sync() {
+  local dest latest
+  dest="$(env_value VANI_BACKUP_SYNC_DEST "")"
+  [ -n "$dest" ] || die "Set VANI_BACKUP_SYNC_DEST in $ENV_FILE (e.g. backup@192.168.1.10:/backups/vani/)."
+  [ -d "$BACKUP_DIR" ] || die "No backups directory at $BACKUP_DIR. Run ./vani.sh backup first."
+  if command -v rsync >/dev/null 2>&1; then
+    rsync -az "$BACKUP_DIR/" "$dest"
+  else
+    latest="$(ls -1t "$BACKUP_DIR"/vani-backup-*.tar 2>/dev/null | head -n 1 || true)"
+    [ -n "$latest" ] || die "No backup files found in $BACKUP_DIR."
+    scp "$latest" "$dest"
+  fi
+  echo "Synced backups to $dest"
 }
 
 # Checks in an empty scratch directory; the real data is not touched.
@@ -502,6 +534,7 @@ Lost administrator password
 Data (Docker if its data volume exists, otherwise local; or add --docker / --local)
   backup           Save database, recordings, certificate and secrets to backups/
                    (--no-recordings: much smaller)
+  backup-sync      Copy backups/ to VANI_BACKUP_SYNC_DEST (rsync or scp)
   backups          List the automatic nightly backups (database only)
   verify FILE      Check a backup without touching the real data
   restore FILE     Replace the data with a backup; FILE may be a name from "backups".
@@ -648,6 +681,7 @@ case "$cmd" in
   backup)
     backup ${RECORDINGS_ARG:+"$RECORDINGS_ARG"} || exit 1
     ;;
+  backup-sync) backup_sync ;;
   backups) pick_mode; data_tool "$LIST_SCRIPT" "" ;;
   verify)
     [ -n "$FILE" ] || die "Usage: ./vani.sh verify FILE"

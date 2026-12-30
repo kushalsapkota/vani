@@ -101,8 +101,22 @@
 
 /* TV Mode: hide interactive controls unless hovered and boost display contrast */
 .wb[data-tv="1"] #wb-prefs,
+.wb[data-tv="1"] #wb-sound,
 .wb[data-tv="1"] #wb-tv { opacity: 0; transition: opacity 200ms ease; }
 .wb[data-tv="1"] .wb-head:hover #wb-prefs,
+.wb[data-tv="1"] .wb-head:hover #wb-sound,
 .wb[data-tv="1"] .wb-head:hover #wb-tv,
 .wb[data-tv="1"] #wb-tv:focus-visible { opacity: 1; }
 .wb[data-tv="1"] .wb-big { font-size: clamp(3.5rem, 6vw, 5.5rem); }
+
+.wb-active { display: flex; flex-wrap: wrap; gap: .6rem; }
+.wb-call { display: flex; align-items: center; gap: .75rem; padding: .5rem .9rem; background: var(--v-info-soft); border: .15rem solid var(--v-info); border-radius: var(--v-r); font-size: 1.3rem; }
+.wb-call__desk { font-weight: 700; color: var(--v-info-text); }
+.wb-call__caller { font-variant-numeric: tabular-nums; }
+.wb-call__svc { font-size: 1.1rem; color: var(--v-text-2); }
+.wb-call__dur { font-variant-numeric: tabular-nums; margin-left: .25rem; }
+
+.wb-today { display: flex; flex-wrap: wrap; gap: .6rem 1.5rem; align-items: center; font-size: 1.2rem; }
+.wb-today__grp { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.wb-today__lbl { color: var(--v-text-2); font-weight: 600; margin-right: .2rem; }
+.wb-pill { background: var(--v-surface); border: .12rem solid var(--v-line); border-radius: 999px; padding: .2rem .75rem; font-variant-numeric: tabular-nums; }

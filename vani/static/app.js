@@ -276,6 +276,12 @@
       $("sys-banner").replaceChildren(el("div", { class: "v-alert v-alert--emergency" },
         el("strong", {}, L("SIP trunk unreachable.")),
         el("span", {}, L("{n} trunk(s) failed health check. Check Phone system.", { n: badTrunks }))));
+    } else if (st.disk_warning) {
+      const dw = st.disk_warning;
+      const freeGb = (Number(dw.free_bytes || 0) / (1024 * 1024 * 1024)).toFixed(1);
+      $("sys-banner").replaceChildren(el("div", { class: "v-alert v-alert--warn" },
+        el("strong", {}, L("Low disk space.")),
+        el("span", {}, L("{pct}% used ({free} GB free). Back up and clean old recordings.", { pct: dw.used_pct, free: freeGb }))));
     } else {
       $("sys-banner").replaceChildren();
     }

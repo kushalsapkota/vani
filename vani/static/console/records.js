@@ -306,12 +306,45 @@
         el("div", { class: "v-stat__value v-mono" }, String(val)))));
   }
 
+  function syncFilterOptions() {
+    const st = S.status || {};
+    const groups = st.hunt_groups || [];
+    const exts = st.extensions || [];
+    for (const id of ["lg-line", "rec-line"]) {
+      const s = $(id);
+      if (!s) continue;
+      const sig = groups.map((g) => g.number + ":" + g.name).join("|");
+      if (s._sig === sig) continue;
+      s._sig = sig;
+      const cur = s.value;
+      s.replaceChildren(
+        el("option", { value: "" }, L("All lines")),
+        ...groups.map((g) => el("option", { value: g.number }, `${g.number} — ${g.name}`))
+      );
+      s.value = cur;
+    }
+    for (const id of ["lg-desk", "rec-desk"]) {
+      const s = $(id);
+      if (!s) continue;
+      const sig = exts.map((e) => e.ext + ":" + e.name).join("|");
+      if (s._sig === sig) continue;
+      s._sig = sig;
+      const cur = s.value;
+      s.replaceChildren(
+        el("option", { value: "" }, L("All desks")),
+        ...exts.map((e) => el("option", { value: e.ext }, `${e.ext} ${e.name}`))
+      );
+      s.value = cur;
+    }
+  }
+
   let logLimit = 50;
   async function loadLogs() {
+    syncFilterOptions();
     const f = $("form-logs");
-    const q = f.q.value.trim(), status = f.status.value, from = f.from.value, to = f.to.value;
-    const filterQs = Vani.qs({ q: q || null, status: status || null, from: from || null, to: to || null });
-    const qs = Vani.qs({ q: q || null, status: status || null, from: from || null, to: to || null, limit: logLimit });
+    const q = f.q.value.trim(), status = f.status.value, line = f.line.value, desk = f.desk.value, from = f.from.value, to = f.to.value;
+    const filterQs = Vani.qs({ q: q || null, status: status || null, line: line || null, desk: desk || null, from: from || null, to: to || null });
+    const qs = Vani.qs({ q: q || null, status: status || null, line: line || null, desk: desk || null, from: from || null, to: to || null, limit: logLimit });
     $("logs-csv").href = "/api/logs.csv" + filterQs;
     const zipLink = $("logs-zip");
     if (zipLink) zipLink.href = "/api/logs/recordings.zip" + filterQs;
@@ -361,12 +394,36 @@
 
   /* ---------- Recordings ---------- */
   let recPath = "";
+  async function openTranscript(f) {
+    try {
+      const res = await Vani.post("/api/recordings/transcribe", { path: f.path || f.name });
+      Vani.dialog({
+        title: L("Transcript") + " — " + f.name,
+        size: "md",
+        body: el("div", { class: "v-stack" },
+          el("dl", { class: "v-kv" },
+            el("dt", {}, L("Urgency")), el("dd", {}, String(res.urgency_level || "–")),
+            el("dt", {}, L("Category")), el("dd", {}, String(res.category || "–")),
+            el("dt", {}, L("Summary")), el("dd", {}, String(res.summary || "–")),
+            el("dt", {}, L("Transcript (NE)")), el("dd", {}, String(res.transcript_ne || "–")),
+            res.transcript_en ? el("dt", {}, L("Transcript (EN)")) : null,
+            res.transcript_en ? el("dd", {}, String(res.transcript_en)) : null)),
+        actions: [{ label: L("Close"), kind: "ghost" }],
+      });
+    } catch (e) { Vani.fail(e); }
+  }
+
   async function loadRecordings() {
+    syncFilterOptions();
     const mode = $("rec-mode").value;
+    const desk = $("rec-desk") ? $("rec-desk").value : "";
+    const line = $("rec-line") ? $("rec-line").value : "";
     const q = $("rec-search").value.trim();
+    const recQs = Vani.qs({ mode, path: recPath || null, q: q || null, desk: desk || null, line: line || null });
+    if ($("rec-zip")) $("rec-zip").href = "/api/recordings/zip" + recQs;
     const crumbs = $("rec-crumbs"), foldersBox = $("rec-folders"), filesBox = $("rec-files");
     try {
-      const res = await Vani.get("/api/recordings/browse" + Vani.qs({ mode, path: recPath || null, q: q || null }));
+      const res = await Vani.get("/api/recordings/browse" + recQs);
       const parts = recPath ? recPath.split("/").filter(Boolean) : [];
       crumbs.replaceChildren(
         btn("All recordings", () => { recPath = ""; return loadRecordings(); }, { kind: parts.length ? "ghost" : "primary", f: "cr-root" }),
@@ -409,6 +466,7 @@
             const sz = f.size_bytes ?? f.size;
             const acts = [
               btn("Play", () => Player.play(url, f.name), { kind: "primary", f: "pl-" + f.name }),
+              btn("Transcript", () => openTranscript(f), { f: "tr-" + f.name }),
               el("a", { class: "v-btn v-btn--sm", href: url, download: f.name }, L("Download")),
             ];
             if (Vani.can("admin")) {
@@ -433,6 +491,8 @@
   }
 
   $("rec-mode").addEventListener("change", () => { recPath = ""; loadRecordings(); });
+  if ($("rec-desk")) $("rec-desk").addEventListener("change", () => loadRecordings());
+  if ($("rec-line")) $("rec-line").addEventListener("change", () => loadRecordings());
   $("rec-search").addEventListener("input", () => loadRecordings());
   $("btn-rec-refresh").addEventListener("click", loadRecordings);
   $("btn-rec-organize").addEventListener("click", async () => {
@@ -797,6 +857,7 @@
 
     const repeated = (r && r.repeated_callers) || [];
     const byService = (r && r.by_service) || [];
+    const byDesk = (r && r.by_desk) || [];
     const sla = (r && r.sla) || null;
 
     box.replaceChildren(
@@ -834,6 +895,14 @@
             el("td", { class: "v-num v-mono" }, String(s.count ?? s.total ?? 0)),
             el("td", { class: "v-num v-mono" }, String(s.answered ?? 0)),
             el("td", { class: "v-num v-mono" }, String(s.missed ?? 0)))))))) : null,
+      byDesk.length ? el("section", { class: "v-card" },
+        el("div", { class: "v-card__head" }, el("h3", { class: "v-card__title" }, L("By desk"))),
+        el("div", { class: "v-table-wrap" }, el("table", { class: "v-table" },
+          el("thead", {}, el("tr", {}, el("th", {}, L("Desk")), el("th", { class: "v-num" }, L("Calls answered")), el("th", { class: "v-num" }, L("Talk time")))),
+          el("tbody", {}, ...byDesk.map((d) => el("tr", {},
+            el("td", {}, deskName(d.ext)),
+            el("td", { class: "v-num v-mono" }, String(d.answered ?? 0)),
+            el("td", { class: "v-num v-mono" }, fmtTalkDuration(d.talk_sec ?? 0)))))))) : null,
       repeated.length ? el("section", { class: "v-card" },
         el("div", { class: "v-card__head" }, el("h3", { class: "v-card__title" }, L("Repeated callers"))),
         el("div", { class: "v-table-wrap" }, el("table", { class: "v-table" },

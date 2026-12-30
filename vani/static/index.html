@@ -132,6 +132,8 @@
           <form class="c-formrow" id="form-logs">
             <div class="v-field c-grow"><label class="v-label" for="lg-q" data-l>Number or desk</label><input class="v-input" type="search" id="lg-q" name="q" autocomplete="off"></div>
             <div class="v-field"><label class="v-label" for="lg-status" data-l>Result</label><select class="v-select" id="lg-status" name="status"><option value="" data-l>Any result</option><option value="ANSWERED" data-l>Answered</option><option value="MISSED" data-l>Missed</option></select></div>
+            <div class="v-field"><label class="v-label" for="lg-line" data-l>Line</label><select class="v-select" id="lg-line" name="line"><option value="" data-l>All lines</option></select></div>
+            <div class="v-field"><label class="v-label" for="lg-desk" data-l>Desk</label><select class="v-select" id="lg-desk" name="desk"><option value="" data-l>All desks</option></select></div>
             <div class="v-field"><label class="v-label" for="lg-from" data-l>From</label><input class="v-input" type="date" id="lg-from" name="from"></div>
             <div class="v-field"><label class="v-label" for="lg-to" data-l>To</label><input class="v-input" type="date" id="lg-to" name="to"></div>
             <button class="v-btn v-btn--primary" data-l>Search</button>
@@ -150,7 +152,10 @@
         <div class="v-stack">
           <div class="v-toolbar">
             <div class="v-field"><label class="v-label" for="rec-mode" data-l>Folders</label><select class="v-select" id="rec-mode"><option value="weekly" data-l>By week, then day</option><option value="daily" data-l>By day</option></select></div>
+            <div class="v-field"><label class="v-label" for="rec-line" data-l>Line</label><select class="v-select" id="rec-line"><option value="" data-l>All lines</option></select></div>
+            <div class="v-field"><label class="v-label" for="rec-desk" data-l>Desk</label><select class="v-select" id="rec-desk"><option value="" data-l>All desks</option></select></div>
             <div class="v-field c-grow"><label class="v-label" for="rec-search" data-l>Search</label><input class="v-input" type="search" id="rec-search" autocomplete="off" placeholder="Caller number or file name" data-l-placeholder="Caller number or file name"></div>
+            <a class="v-btn" id="rec-zip" href="/api/recordings/zip" download data-l>Download ZIP</a>
             <button type="button" class="v-btn" id="btn-rec-organize" data-role="supervisor" data-l>Tidy into folders</button>
             <button type="button" class="v-btn v-btn--ghost" id="btn-rec-refresh" data-l>Refresh</button>
           </div>
