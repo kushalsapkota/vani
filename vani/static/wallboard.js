@@ -9,7 +9,7 @@
 
   Vani.i18n.register({
     en: {
-      "wall.title": "Emergency control room", "wall.fullscreen": "Full screen", "wall.now": "Now",
+      "wall.title": "Nepal Police · 100 Control Room", "wall.fullscreen": "Full screen", "wall.now": "Now",
       "wall.services": "Services", "wall.desks": "Desks",
       "wall.waiting": "Calls waiting", "wall.longest": "Longest wait", "wall.freedesks": "Desks free",
       "wall.critical": "Critical incidents", "wall.callbacks": "Callbacks pending",
@@ -40,7 +40,7 @@
       "wall.todaylines": "Today by line", "wall.topdesks": "Top desks today", "wall.talking": "Talking"
     },
     ne: {
-      "wall.title": "आपतकालीन नियन्त्रण कक्ष", "wall.fullscreen": "पूरा स्क्रिन", "wall.now": "अहिले",
+      "wall.title": "नेपाल प्रहरी · १०० नियन्त्रण कक्ष", "wall.fullscreen": "पूरा स्क्रिन", "wall.now": "अहिले",
       "wall.services": "सेवाहरू", "wall.desks": "डेस्कहरू",
       "wall.waiting": "पर्खिरहेका कल", "wall.longest": "सबैभन्दा लामो पर्खाइ", "wall.freedesks": "खाली डेस्क",
       "wall.critical": "अति गम्भीर घटना", "wall.callbacks": "फिर्ता कल बाँकी",

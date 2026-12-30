@@ -83,19 +83,41 @@
     Vani.setText($("live-count"), C.notLive() ? "" : String(calls.length));
     Vani.list($("live-list"), calls, {
       key: (c) => c.call_id,
-      create: (c) => el("button", { type: "button", class: "c-call", onclick: () => C.home.open("call:" + c.call_id, true) }),
+      create: (c) => {
+        const d = el("div", { class: "c-call", role: "button", tabindex: "0", onclick: () => C.home.open("call:" + c.call_id, true) });
+        d.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); C.home.open("call:" + c.call_id, true); }
+        });
+        return d;
+      },
       update: (b, c) => {
         if (C.home.selected() === "call:" + c.call_id) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
         b.classList.toggle("c-call--wait", c.status !== "ANSWERED");
         const freq = callerFreq.get(phoneNo(c.caller)) || 0;
         const flag = C.callerFlag(c.caller);
-        fill(b, [c.caller, c.status, c.answered_by, c.ringing, c.dialed_number, c.since, c.simulated, c.held, c.stale, freq, flag && flag.tag], () => [
-          el("span", { class: "c-row__top" }, el("strong", { class: "v-mono" }, caller(c.caller)), c.since ? el("span", { class: "v-num", dataset: { at: String(c.since) } }, C.age(c.since)) : el("span", { class: "v-muted" }, L("time not known"))),
-          el("span", { class: "c-row__meta" }, /^10[0-3]$/.test(c.dialed_number || "") ? Vani.badge.service(c.dialed_number) : c.dialed_number ? el("span", { class: "v-mono" }, c.dialed_number) : null,
-            el("span", {}, C.callWhere(c)),
-            flag ? el("span", { class: "v-badge " + (flag.tag === "VIP" ? "v-badge--ok" : flag.tag === "NUISANCE" ? "v-badge--warn" : "v-badge--info"), title: flag.note || "" }, flag.tag) : null,
-            freq > 1 ? el("span", { class: "v-badge v-badge--warn" }, L("{n}x caller", { n: freq })) : null,
-            c.stale ? el("span", { class: "v-badge v-badge--warn" }, L("May have ended")) : null, c.simulated ? C.simBadge() : null)]);
+        fill(b, [c.caller, c.status, c.answered_by, c.ringing, c.dialed_number, c.since, c.simulated, c.held, c.stale, freq, flag && flag.tag, Vani.user && Vani.user.role], () => {
+          const quickActs = [
+            btn("Incident", () => C.newIncident({ caller: phoneNo(c.caller), service: c.dialed_number || "100", call_id: c.call_id }), { kind: "primary", f: "qi-" + c.call_id }),
+          ];
+          if (!C.realPbx() && c.status === "RINGING" && c.ringing && c.ringing[0]) {
+            quickActs.unshift(btn("Answer", () => C.act(() => Vani.post(`/api/extensions/${encodeURIComponent(c.ringing[0])}/answer`, {})), { kind: "primary", f: "qa-" + c.call_id }));
+          }
+          if (c.status === "ANSWERED" && c.answered_by) {
+            if (Vani.can("supervisor") && C.realPbx()) {
+              quickActs.push(btn("Listen in", () => C.spy(c.answered_by), { f: "qs-" + c.call_id }));
+            }
+            quickActs.push(btn("End call", () => C.hangup(c.answered_by), { kind: "ghost", f: "qh-" + c.call_id }));
+          }
+          return [
+            el("span", { class: "c-row__top" }, el("strong", { class: "v-mono" }, caller(c.caller)), c.since ? el("span", { class: "v-num", dataset: { at: String(c.since) } }, C.age(c.since)) : el("span", { class: "v-muted" }, L("time not known"))),
+            el("span", { class: "c-row__meta" }, /^10[0-3]$/.test(c.dialed_number || "") ? Vani.badge.service(c.dialed_number) : c.dialed_number ? el("span", { class: "v-mono" }, c.dialed_number) : null,
+              el("span", {}, C.callWhere(c)),
+              flag ? el("span", { class: "v-badge " + (flag.tag === "VIP" ? "v-badge--ok" : flag.tag === "NUISANCE" ? "v-badge--warn" : "v-badge--info"), title: flag.note || "" }, flag.tag) : null,
+              freq > 1 ? el("span", { class: "v-badge v-badge--warn" }, L("{n}x caller", { n: freq })) : null,
+              c.stale ? el("span", { class: "v-badge v-badge--warn" }, L("May have ended")) : null, c.simulated ? C.simBadge() : null),
+            el("div", { class: "c-call__acts" }, ...quickActs),
+          ];
+        });
       },
       empty: () => el("p", { class: "v-muted c-none" }, C.notLive() ? L("Live calls cannot be shown while the phone system is not answering.") : L("No calls right now.")),
     });

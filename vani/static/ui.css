@@ -3,38 +3,39 @@
 
 :root {
   color-scheme: light;
-  --v-bg: #f5f7fa;
+  --v-bg: #f1f4f9;
   --v-surface: #ffffff;
   --v-surface-2: #f8fafc;
-  --v-inset: #eef2f6;
-  --v-line: #e2e8f0;
-  --v-line-strong: #cbd5e1;
-  --v-text: #0f172a;
+  --v-inset: #e8edf5;
+  --v-line: #dce3ee;
+  --v-line-strong: #c2cde0;
+  --v-text: #0b192e;
   --v-text-2: #475569;
 
-  --v-accent: #0d7a72;
-  --v-accent-hover: #09625b;
+  /* Nepal Police Command Navy + Crimson Accent System */
+  --v-accent: #163a70;
+  --v-accent-hover: #0f2b56;
   --v-on-accent: #ffffff;
-  --v-accent-text: #0b6b64;
-  --v-accent-soft: #e6f4f2;
+  --v-accent-text: #163a70;
+  --v-accent-soft: #e8effa;
 
-  --v-emergency: #dc2626;
+  --v-emergency: #c81e1e;
   --v-on-emergency: #ffffff;
-  --v-emergency-text: #b91c1c;
+  --v-emergency-text: #9b1c1c;
   --v-emergency-soft: #fef2f2;
   --v-warn: #d97706;
   --v-warn-text: #92400e;
   --v-warn-soft: #fffbeb;
   --v-ok: #059669;
-  --v-ok-text: #047857;
+  --v-ok-text: #065f46;
   --v-ok-soft: #ecfdf5;
-  --v-info: #2563eb;
-  --v-info-text: #1d4ed8;
+  --v-info: #1d4ed8;
+  --v-info-text: #1e40af;
   --v-info-soft: #eff6ff;
 
-  --v-shadow-sm: 0 1px 2px rgb(15 23 42 / 0.05);
-  --v-shadow: 0 12px 32px -8px rgb(15 23 42 / 0.16), 0 2px 6px rgb(15 23 42 / 0.06);
-  --v-scrim: rgb(15 23 42 / 0.45);
+  --v-shadow-sm: 0 1px 2px rgb(11 25 46 / 0.05);
+  --v-shadow: 0 14px 34px -10px rgb(11 25 46 / 0.18), 0 2px 6px rgb(11 25 46 / 0.06);
+  --v-scrim: rgb(11 25 46 / 0.5);
 
   --v-1: 4px;
   --v-2: 8px;
@@ -64,25 +65,25 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --v-bg: #0b1017;
-  --v-surface: #121923;
-  --v-surface-2: #182230;
-  --v-inset: #090d13;
-  --v-line: #233042;
-  --v-line-strong: #334358;
+  --v-bg: #08101d;
+  --v-surface: #0f1b2e;
+  --v-surface-2: #15243c;
+  --v-inset: #070d18;
+  --v-line: #1e314e;
+  --v-line-strong: #2d466d;
   --v-text: #f1f5f9;
-  --v-text-2: #94a3b8;
+  --v-text-2: #9fb0c7;
 
-  --v-accent: #2dd4bf;
-  --v-accent-hover: #5eead4;
-  --v-on-accent: #042f2e;
-  --v-accent-text: #5eead4;
-  --v-accent-soft: #112e2e;
+  --v-accent: #3b82f6;
+  --v-accent-hover: #60a5fa;
+  --v-on-accent: #ffffff;
+  --v-accent-text: #60a5fa;
+  --v-accent-soft: #13284a;
 
   --v-emergency: #ef4444;
   --v-on-emergency: #ffffff;
   --v-emergency-text: #fca5a5;
-  --v-emergency-soft: #351418;
+  --v-emergency-soft: #381419;
   --v-warn: #f59e0b;
   --v-warn-text: #fcd34d;
   --v-warn-soft: #2e200b;
@@ -93,9 +94,9 @@
   --v-info-text: #93c5fd;
   --v-info-soft: #132542;
 
-  --v-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.25);
-  --v-shadow: 0 14px 36px -8px rgb(0 0 0 / 0.6);
-  --v-scrim: rgb(2 6 12 / 0.72);
+  --v-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+  --v-shadow: 0 14px 36px -8px rgb(0 0 0 / 0.65);
+  --v-scrim: rgb(2 6 12 / 0.76);
 }
 
 @media (pointer: coarse) {
